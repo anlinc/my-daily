@@ -26,7 +26,7 @@ export function TaskCard({ task, scheduled = false, today, readOnly, drag, onEdi
       </span>}
       <span className={`priority p${task.priority}`}>P{task.priority}</span><DueDate task={task} today={today} />
       {scheduled && <label className="task-control"><span className="sr-only">Status for {task.title}</span>
-        <select data-task-status={task.id} value={task.status} disabled={readOnly} onChange={event => onStatus(task.id, event.target.value)}>
+        <select aria-label={`Status for ${task.title}`} data-task-status={task.id} value={task.status} disabled={readOnly} onChange={event => onStatus(task.id, event.target.value)}>
           {STATUSES.map(status => <option key={status.id} value={status.id}>{status.label}</option>)}
         </select>
       </label>}

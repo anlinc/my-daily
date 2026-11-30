@@ -35,6 +35,38 @@ function validateLinks(links) {
   return result;
 }
 
+export function normalizeTags(tags = []) {
+  if (!Array.isArray(tags)) throw new Error('Tags must be a list of text.');
+  const seen = new Set();
+  const result = [];
+  for (const tag of tags) {
+    if (typeof tag !== 'string' || tag.trim().length > 80) throw new Error('Each tag must be text of at most 80 characters.');
+    const text = tag.trim();
+    const key = text.toLowerCase();
+    if (text && !seen.has(key)) { seen.add(key); result.push(text); }
+  }
+  if (result.length > 20) throw new Error('Use at most 20 tags per task.');
+  return result;
+}
+
+export function groupTasksByTag(tasks) {
+  const groups = new Map();
+  const untagged = [];
+  for (const task of tasks) {
+    if (!task.tags?.length) { untagged.push(task); continue; }
+    for (const tag of task.tags) {
+      const key = `tag:${tag.toLowerCase()}`;
+      if (!groups.has(key)) groups.set(key, { key, label: tag, tasks: [] });
+      groups.get(key).tasks.push(task);
+    }
+  }
+  const statusOrder = new Map(STATUSES.map((status, index) => [status.id, index]));
+  const result = [...groups.values()].sort((a, b) => a.label.localeCompare(b.label));
+  if (untagged.length || !tasks.length) result.push({ key: 'untagged', label: 'Untagged', tasks: untagged });
+  for (const group of result) group.tasks.sort((a, b) => statusOrder.get(a.status) - statusOrder.get(b.status) || a.priority - b.priority);
+  return result;
+}
+
 export const STORAGE_KEY = 'my-daily.tasks.v1';
 export function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -54,7 +86,8 @@ export function validateTask(task) {
   if (task.dueDate !== '' && !validDate(task.dueDate)) throw new Error('Choose a valid due date.');
   if (task.schedule !== null && (!task.schedule || !validDate(task.schedule.date) || !PERIODS.some(p => p.id === task.schedule.period))) throw new Error('Choose a valid schedule.');
   const links = validateLinks(task.links);
-  return { ...(Object.keys(links).length ? { links } : {}), id: task.id, title: task.title.trim(), description: task.description, dueDate: task.dueDate, priority: task.priority, status: task.status, schedule: task.schedule ? { date: task.schedule.date, period: task.schedule.period } : null };
+  const tags = normalizeTags(task.tags);
+  return { ...(tags.length ? { tags } : {}), ...(Object.keys(links).length ? { links } : {}), id: task.id, title: task.title.trim(), description: task.description, dueDate: task.dueDate, priority: task.priority, status: task.status, schedule: task.schedule ? { date: task.schedule.date, period: task.schedule.period } : null };
 }
 export function readTasks(raw) {
   if (raw === null) return [];
@@ -75,4 +108,11 @@ export function scheduleTask(tasks, id, period, date) {
 }
 export function deleteTask(tasks, id) {
   return tasks.filter(t => t.id !== id);
+}
+
+export function assignTaskGroup(tasks, id, status, tag) {
+  const task = tasks.find(item => item.id === id);
+  if (!task) return tasks;
+  const tags = tag === undefined ? task.tags : tag === null ? [] : normalizeTags([...(task.tags || []), tag]);
+  return putTask(tasks, { ...task, status, tags });
 }

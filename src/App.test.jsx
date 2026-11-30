@@ -60,9 +60,54 @@ describe('React task management', () => {
     await user.click(screen.getByRole('button', { name: 'Book a haircut' }));
     await user.clear(screen.getByRole('textbox', { name: /Title/ }));
     await user.type(screen.getByRole('textbox', { name: /Title/ }), 'Book an appointment');
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
     expect(saved()).toHaveLength(1);
     expect(saved()[0].title).toBe('Book an appointment');
+  });
+  test('automatically saves edits while keeping the editor and focus intact', async () => {
+    const { user } = await setup([task()]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel', exact: true })).not.toBeInTheDocument();
+    const title = screen.getByRole('textbox', { name: /Title/ });
+    await user.clear(title);
+    await user.type(title, 'Automatically saved title');
+    await waitFor(() => expect(saved()[0].title).toBe('Automatically saved title'), { timeout: 2000 });
+    expect(screen.getByRole('dialog', { name: 'Edit task' })).toBeInTheDocument();
+    expect(title).toHaveFocus();
+    expect(screen.getByText('Saved', { exact: true })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Priority'), '0');
+    await waitFor(() => expect(saved()[0].priority).toBe(0), { timeout: 2000 });
+  });
+  test('autosave failure keeps the draft open and can be retried', async () => {
+    const { user } = await setup([task()]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    failWrites = true;
+    await user.type(screen.getByLabelText('Description', { exact: true }), ' new notes');
+    await waitFor(() => expect(screen.getByText('Not saved', { exact: true })).toBeInTheDocument(), { timeout: 2000 });
+    expect(saved()[0].description).toBe('**Important** notes');
+    expect(screen.getByLabelText('Description', { exact: true })).toHaveValue('**Important** notes new notes');
+    failWrites = false;
+    await user.click(screen.getByRole('button', { name: 'Retry', exact: true }));
+    await waitFor(() => expect(saved()[0].description).toBe('**Important** notes new notes'));
+    expect(screen.getByRole('dialog', { name: 'Edit task' })).toBeInTheDocument();
+  });
+  test('autosaving unrelated edits preserves an existing schedule from another day', async () => {
+    const original = task({ schedule: { date: '2020-01-01', period: 'morning' } });
+    const { user } = await setup([original]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    await user.type(screen.getByLabelText('Description', { exact: true }), ' more notes');
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    expect(saved()[0].schedule).toEqual(original.schedule);
+  });
+  test('new task drafts still require Create task and can be cancelled', async () => {
+    const { user } = await setup();
+    await user.click(screen.getByRole('button', { name: 'New task', exact: true }));
+    await user.type(screen.getByRole('textbox', { name: /Title/ }), 'Uncreated draft');
+    await new Promise(resolve => setTimeout(resolve, 700));
+    expect(saved()).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
+    expect(saved()).toEqual([]);
   });
   test('adds, previews, edits, and removes service links in both panes', async () => {
     const { user, container } = await setup([task()]);
@@ -71,7 +116,7 @@ describe('React task management', () => {
     await user.type(screen.getByLabelText('GitHub link'), 'https://github.com/anlinc/my-daily');
     await user.type(screen.getByLabelText('Confluence link'), 'https://team.atlassian.net/wiki/page');
     await user.type(screen.getByLabelText('Codex link'), 'codex://threads/example');
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
     const github = screen.getByRole('link', { name: 'Open GitHub link for Plan the release' });
     expect(github).toHaveAttribute('href', 'https://github.com/anlinc/my-daily');
     expect(github).toHaveAttribute('target', '_blank');
@@ -86,7 +131,7 @@ describe('React task management', () => {
     await user.clear(screen.getByLabelText('GitHub link'));
     await user.clear(screen.getByLabelText('Confluence link'));
     await user.clear(screen.getByLabelText('Codex link'));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
     expect(container.querySelector('.task-links')).toBeNull();
     expect(saved()[0].links).toBeUndefined();
   });
@@ -94,18 +139,135 @@ describe('React task management', () => {
     const { user } = await setup([task()]);
     await user.click(screen.getByRole('button', { name: 'Plan the release' }));
     await user.type(screen.getByLabelText('GitHub link'), 'javascript:alert(1)');
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
     expect(screen.getByRole('dialog', { name: 'Edit task' })).toBeInTheDocument();
     expect(screen.getByText(/Enter a valid GitHub link/)).toBeInTheDocument();
     expect(saved()[0].links).toBeUndefined();
   });
-  test('cancels edits without persisting the draft', async () => {
+  test('adds arbitrary tags, groups multi-tag tasks, and counts unique tasks', async () => {
+    const { user, container } = await setup([task(), task({ id: 'two', title: 'Other task', tags: ['Personal'] })]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    await user.type(screen.getByLabelText('Tags'), 'Engineering, Metrics{Enter}');
+    expect(screen.getByRole('dialog', { name: 'Edit task' })).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Tags'), 'Personal');
+    // Pending text is saved even without pressing Add tag.
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    expect(saved()[0].tags).toEqual(['Engineering, Metrics', 'Personal']);
+    expect(container.querySelectorAll('.task-card .tag-chip')).toHaveLength(0);
+    expect(container.querySelectorAll('[data-tag-group]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-task-id="one"]')).toHaveLength(2);
+    expect(container.querySelector('#task-count')).toHaveTextContent('2 tasks');
+    expect(container.querySelector('.tasks-pane select[data-task-status]')).toBeNull();
+    dragCard(container.querySelector('[data-task-id="one"]'), container.querySelector('[data-status="done"]'));
+    await waitFor(() => expect(container.querySelectorAll('[data-status="done"] [data-task-id="one"]')).toHaveLength(2));
+    dragCard(container.querySelector('[data-task-id="one"]'), container.querySelector('[data-period="all-day"]'));
+    await waitFor(() => expect(container.querySelectorAll('.tasks-pane [data-task-id="one"]')).toHaveLength(0));
+    expect(container.querySelectorAll('.day-pane [data-task-id="one"]')).toHaveLength(1);
+    expect(saved()[0].tags).toEqual(['Engineering, Metrics', 'Personal']);
+  });
+  test('groups by status first, then tags, preserving independent tag collapse and drag updates', async () => {
+    const { user, container } = await setup([task({ tags: ['Work', 'Shared'] })]);
+    expect(container.querySelectorAll('#task-groups > [data-status]')).toHaveLength(4);
+    const notStarted = container.querySelector('[data-status="not-started"]');
+    const done = container.querySelector('[data-status="done"]');
+    expect(notStarted.querySelectorAll('[data-tag-group]')).toHaveLength(2);
+    expect(done.querySelector('.status-tags')).not.toBeVisible();
+    dragCard(notStarted.querySelector('.task-card'), done);
+    await waitFor(() => expect(saved()[0].status).toBe('done'));
+    expect(saved()[0].tags).toEqual(['Work', 'Shared']);
+    expect(notStarted.querySelectorAll('.task-card')).toHaveLength(0);
+    expect(done.querySelectorAll('.task-card')).toHaveLength(2);
+    const work = done.querySelector('[data-tag-group="tag:work"]');
+    const shared = done.querySelector('[data-tag-group="tag:shared"]');
+    await user.click(within(work).getByRole('button', { name: /^Work/ }));
+    expect(work.querySelector('.group-tasks')).not.toBeVisible();
+    expect(shared.querySelector('.group-tasks')).toBeVisible();
+    await user.click(within(done).getByRole('button', { name: /^Done/ }));
+    expect(shared.querySelector('.group-tasks')).not.toBeVisible();
+  });
+  test('dropping on a tag adds it, updates status once, and preserves other tags and fields', async () => {
+    const original = task({ tags: ['Work'], links: { github: 'https://github.com/anlinc/my-daily' } });
+    const { container } = await setup([original, task({ id: 'target', title: 'Personal target', status: 'in-progress', tags: ['Personal'] })]);
+    const target = container.querySelector('[data-status="in-progress"] [data-tag-group="tag:personal"]');
+    const accepted = dragCard(container.querySelector('[data-task-id="one"]'), target);
+    expect(accepted).toBe(true);
+    await waitFor(() => expect(saved()[0]).toMatchObject({ ...original, status: 'in-progress', tags: ['Work', 'Personal'] }));
+    expect(revision).toBe(1); // Nested status drop must not submit another write.
+    expect(container.querySelectorAll('[data-status="in-progress"] [data-task-id="one"]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-status="not-started"] [data-task-id="one"]')).toHaveLength(0);
+    expect(container.querySelector('.tasks-pane select[data-task-status]')).toBeNull();
+  });
+  test('dropping on Untagged clears tags, including when the target group is collapsed', async () => {
+    const { user, container } = await setup([task({ tags: ['Work', 'Personal'] }), task({ id: 'target', title: 'No tags yet' })]);
+    const target = container.querySelector('[data-tag-group="untagged"]');
+    await user.click(within(target).getByRole('button', { name: /Untagged/ }));
+    expect(target.querySelector('.group-tasks')).not.toBeVisible();
+    dragCard(container.querySelector('[data-task-id="one"]'), target);
+    await waitFor(() => expect(saved()[0].tags).toBeUndefined());
+    expect(saved()[0].status).toBe('not-started');
+    expect(container.querySelectorAll('[data-tag-group="untagged"] .task-card')).toHaveLength(2);
+  });
+  test('rejects dragging a My Day task into a tag group', async () => {
+    const original = scheduled({ tags: ['Work'] });
+    const { container } = await setup([original, task({ id: 'target', title: 'Personal target', tags: ['Personal'] })]);
+    expect(dragCard(container.querySelector('.day-pane .task-card'), container.querySelector('[data-tag-group="tag:personal"]'))).toBe(false);
+    expect(saved()[0]).toEqual(original);
+  });
+  test('removes tags and returns the task to Untagged', async () => {
+    const { user, container } = await setup([task({ tags: ['Work'] })]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    await user.type(screen.getByLabelText('Tags'), ' work {Enter}');
+    expect(screen.getAllByRole('button', { name: /Remove tag/ })).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Remove tag Work' }));
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    expect(saved()[0].tags).toBeUndefined();
+    expect(container.querySelector('[data-tag-group="tag:work"]')).toBeNull();
+    expect(container.querySelectorAll('[data-tag-group="untagged"] .task-card')).toHaveLength(1);
+  });
+  test('clicking the backdrop saves pending edits before closing', async () => {
+    const { user } = await setup([task()]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    await user.type(screen.getByLabelText('Description', { exact: true }), ' outside close');
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({ left: 100, right: 500, top: 100, bottom: 600 });
+    fireEvent(dialog, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 20, clientY: 20 }));
+    fireEvent.click(dialog, { clientX: 20, clientY: 20 });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit task' })).not.toBeInTheDocument());
+    expect(saved()[0].description).toBe('**Important** notes outside close');
+  });
+  test('inside clicks and selections ending outside keep the editor open', async () => {
+    const { user } = await setup([task()]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({ left: 100, right: 500, top: 100, bottom: 600 });
+    fireEvent(dialog, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 110, clientY: 110 }));
+    fireEvent.click(dialog, { clientX: 110, clientY: 110 });
+    expect(dialog).toBeInTheDocument();
+    fireEvent(screen.getByLabelText('Description', { exact: true }), new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 150, clientY: 150 }));
+    fireEvent.click(dialog, { clientX: 20, clientY: 20 });
+    expect(dialog).toBeInTheDocument();
+  });
+  test('backdrop closing keeps the draft open when saving fails', async () => {
+    const { user } = await setup([task()]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    failWrites = true;
+    await user.type(screen.getByLabelText('Description', { exact: true }), ' keep draft');
+    const dialog = screen.getByRole('dialog', { name: 'Edit task' });
+    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({ left: 100, right: 500, top: 100, bottom: 600 });
+    fireEvent(dialog, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 20, clientY: 20 }));
+    fireEvent.click(dialog, { clientX: 20, clientY: 20 });
+    await waitFor(() => expect(screen.getByText('Not saved', { exact: true })).toBeInTheDocument());
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByLabelText('Description', { exact: true })).toHaveValue('**Important** notes keep draft');
+    expect(saved()[0].description).toBe('**Important** notes');
+  });
+  test('flushes pending edits when the editor is closed', async () => {
     const original = task();
     const { user } = await setup([original]);
     await user.click(screen.getByRole('button', { name: original.title }));
     await user.type(screen.getByLabelText('Description', { exact: true }), ' unsaved');
-    await user.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
-    expect(saved()).toEqual([original]);
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    expect(saved()).toEqual([{ ...original, description: original.description + ' unsaved' }]);
     expect(screen.queryByRole('dialog', { name: 'Edit task' })).not.toBeInTheDocument();
   });
   test('previews Markdown and saves the original source even when Preview is selected', async () => {
@@ -118,7 +280,7 @@ describe('React task management', () => {
     expect(container.querySelector('#description-preview strong')).toHaveTextContent('Ready');
     expect(container.querySelector('#description-preview script')).toBeNull();
     expect(container.querySelector('#description-preview input')).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
     expect(saved()[0].description).toContain('## Checklist');
     expect(saved()[0].description).toContain('<script>');
   });
@@ -137,7 +299,7 @@ describe('React task management', () => {
     expect(container.querySelectorAll('.flatpickr-calendar')).toHaveLength(1);
     const input = container.querySelector('input[name="dueDate"]');
     act(() => input._flatpickr.setDate('2026-12-20', true));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
     expect(saved()[0].dueDate).toBe('2026-12-20');
     expect(container.querySelectorAll('.flatpickr-calendar')).toHaveLength(0);
     await user.click(screen.getByRole('button', { name: 'Plan the release' }));
@@ -152,10 +314,10 @@ describe('React task management', () => {
     await waitFor(() => expect(container.querySelectorAll('[data-period="evening"] .task-card')).toHaveLength(1));
     expect(saved()).toHaveLength(1);
   });
-  test('rejects dragging My Day tasks into a status category or collapsed folder', async () => {
+  test('rejects dragging My Day tasks into Tasks or the collapsed folder', async () => {
     const original = scheduled();
     const { container, user } = await setup([original]);
-    expect(dragCard(container.querySelector('.day-pane .task-card'), container.querySelector('[data-status="done"]'))).toBe(false);
+    expect(dragCard(container.querySelector('.day-pane .task-card'), container.querySelector('.tasks-pane'))).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Collapse Tasks' }));
     expect(dragCard(container.querySelector('.day-pane .task-card'), screen.getByRole('button', { name: 'Expand Tasks' }))).toBe(false);
     expect(saved()).toEqual([original]);
@@ -169,20 +331,20 @@ describe('React task management', () => {
     expect(saved()[0]).toMatchObject({ status: 'done', schedule: { date: localDate(), period: 'all-day' } });
     expect(container.querySelectorAll('.tasks-pane .task-card')).toHaveLength(0);
   });
-  test('returns a task to its current status group with ×, including while collapsed', async () => {
-    const { user, container } = await setup([scheduled({ status: 'done' })]);
+  test('returns a task to its tag group with ×, including while collapsed', async () => {
+    const { user, container } = await setup([scheduled({ status: 'done', tags: ['Work'] })]);
     await user.click(screen.getByRole('button', { name: 'Collapse Tasks' }));
     await user.click(screen.getByRole('button', { name: 'Remove Plan the release from My Day' }));
     expect(saved()[0]).toMatchObject({ schedule: null, status: 'done' });
-    expect(container.querySelectorAll('#group-done .task-card')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-tag-group="tag:work"] .task-card')).toHaveLength(1);
     expect(container.querySelector('#task-groups')).not.toBeVisible();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Expand Tasks' })).toHaveFocus());
   });
-  test('changes backlog status by dragging between categories', async () => {
-    const { container } = await setup([task()]);
+  test('changes backlog status without changing tag grouping', async () => {
+    const { user, container } = await setup([task({ tags: ['Work'] })]);
     dragCard(container.querySelector('.tasks-pane .task-card'), container.querySelector('[data-status="in-progress"]'));
-    await waitFor(() => expect(saved()[0]).toMatchObject({ status: 'in-progress', schedule: null }));
-    expect(container.querySelectorAll('#group-in-progress .task-card')).toHaveLength(1);
+    await waitFor(() => expect(saved()[0]).toMatchObject({ status: 'in-progress', schedule: null, tags: ['Work'] }));
+    expect(container.querySelectorAll('[data-tag-group="tag:work"] .task-card')).toHaveLength(1);
   });
   test('deletes a scheduled task from storage and My Day', async () => {
     const { user, container } = await setup([scheduled()]);
@@ -190,6 +352,17 @@ describe('React task management', () => {
     await user.click(screen.getByRole('button', { name: 'Delete task' }));
     expect(saved()).toEqual([]);
     expect(container.querySelectorAll('.task-card')).toHaveLength(0);
+  });
+  test('deleting with a pending autosave cannot recreate the task', async () => {
+    const { user } = await setup([task()]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    await user.type(screen.getByLabelText('Description', { exact: true }), ' pending');
+    await user.click(screen.getByRole('button', { name: 'Delete task' }));
+    await waitFor(() => expect(saved()).toEqual([]));
+    await new Promise(resolve => setTimeout(resolve, 700));
+    expect(saved()).toEqual([]);
+    const writes = fetch.mock.calls.filter(([, options]) => options.method === 'PUT');
+    expect(writes).toHaveLength(1);
   });
   test('requires confirmation to clear all tasks', async () => {
     const original = [task(), scheduled({ id: 'two', title: 'Focus' })];
@@ -203,23 +376,29 @@ describe('React task management', () => {
     expect(container.querySelectorAll('.task-card')).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Clear all' })).toBeDisabled();
   });
-  test('keeps folder and group collapse states when tasks update', async () => {
-    const { user, container } = await setup([scheduled()]);
-    await user.click(screen.getByRole('button', { name: /Not started/ }));
+  test('keeps folder and tag collapse states when tasks update', async () => {
+    const { user, container } = await setup([task({ tags: ['Work'] }), scheduled({ id: 'two', title: 'Focus' })]);
+    await user.click(screen.getByRole('button', { name: /Work/ }));
     await user.click(screen.getByRole('button', { name: 'Collapse Tasks' }));
-    await user.selectOptions(screen.getByLabelText('Status for Plan the release'), 'done');
+    await user.selectOptions(screen.getByLabelText('Status for Focus'), 'done');
     expect(container.querySelector('#task-groups')).not.toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Expand Tasks' }));
-    expect(container.querySelector('#group-not-started')).not.toBeVisible();
-    expect(container.querySelector('#group-done')).not.toBeVisible();
+    expect(container.querySelector('[data-tag-group="tag:work"] .group-tasks')).not.toBeVisible();
   });
-  test('updates from another tab and closes a stale editor', async () => {
+  test('keeps a stale editor draft and prevents overwriting another tab’s changes', async () => {
     const { user, container } = await setup([task()]);
     await user.click(screen.getByRole('button', { name: 'Plan the release' }));
-    broadcast(JSON.stringify([scheduled({ title: 'External task' })]));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit task' })).not.toBeInTheDocument());
-    expect(container.querySelectorAll('.day-pane .task-card')).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'External task' })).toBeInTheDocument();
+    const external = scheduled({ title: 'External task' });
+    broadcast(JSON.stringify([external]));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'External task' })).toBeInTheDocument());
+    expect(screen.getByRole('dialog', { name: 'Edit task' })).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Description', { exact: true }), ' my draft');
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    expect(screen.getByRole('dialog', { name: 'Edit task' })).toBeInTheDocument();
+    expect(saved()).toEqual([external]);
+    expect(container.querySelector('#storage-warning')).toHaveTextContent('another tab');
+    await user.click(screen.getByRole('button', { name: 'Discard unsaved changes' }));
+    expect(screen.queryByRole('dialog', { name: 'Edit task' })).not.toBeInTheDocument();
   });
   test('keeps tasks disabled when the database cannot be loaded', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Offline')));

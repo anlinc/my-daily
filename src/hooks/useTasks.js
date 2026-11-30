@@ -64,7 +64,9 @@ export function useTasks() {
   const commit = useCallback(async (update, message) => {
     if (current.current.readOnly || busy.current) return false;
     const previous = current.current;
-    const tasks = update(previous.tasks);
+    let tasks;
+    try { tasks = update(previous.tasks); }
+    catch (error) { publish({ ...previous, warning: `Your change could not be saved. ${error.message}` }); return false; }
     busy.current = true;
     publish({ ...previous, readOnly: true });
     try {

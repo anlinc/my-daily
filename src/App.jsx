@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { deleteTask, putTask, scheduleTask } from './model.js';
+import { useRef, useState } from 'react';
+import { deleteTask, putTask, scheduleTask, groupTasksByTag, assignTaskGroup } from './model.js';
 import { useTasks } from './hooks/useTasks.js';
 import { useToday } from './hooks/useToday.js';
 import { useTaskDrag } from './hooks/useTaskDrag.js';
@@ -9,15 +9,14 @@ import { TasksPane } from './components/TasksPane.jsx';
 import { TaskEditor } from './components/TaskEditor.jsx';
 
 export default function App() {
-  const { tasks, readOnly, warning, commit, announcement, externalRevision } = useTasks();
+  const { tasks, readOnly, warning, commit, announcement } = useTasks();
   const today = useToday();
   const [collapsed, setCollapsed] = useState(false);
-  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set(['done', 'wont-do']));
+  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set());
   const [editor, setEditor] = useState(null);
   const rootRef = useRef(null);
   const newTaskRef = useRef(null);
   const toggleRef = useRef(null);
-  useEffect(() => { setEditor(null); }, [externalRevision]);
 
   function focusTask(id, fallback = newTaskRef) {
     requestAnimationFrame(() => {
@@ -40,6 +39,7 @@ export default function App() {
     readOnly,
     onSchedule: (id, period) => commit(current => scheduleTask(current, id, period, today), 'Task scheduled.'),
     onStatus: updateStatus,
+    onGroup: (id, status, tag) => commit(current => assignTaskGroup(current, id, status, tag), tag === null ? 'Task tags cleared and status updated.' : 'Task tagged and status updated.'),
   });
   const cardProps = { today, readOnly, drag, onEdit: task => { if (!readOnly) setEditor({ task }); }, onStatus: updateStatus, onUnschedule: unschedule };
   const planned = tasks.filter(task => task.schedule?.date === today);
@@ -48,8 +48,8 @@ export default function App() {
     if (readOnly || !tasks.length) return;
     if (window.confirm(`Delete all ${tasks.length} task${tasks.length === 1 ? '' : 's'}? This will also clear My Day. This cannot be undone.`) && await commit(() => [], 'All tasks cleared.')) newTaskRef.current.focus();
   }
-  function toggleGroup(status) {
-    setCollapsedGroups(previous => { const next = new Set(previous); if (next.has(status)) next.delete(status); else next.add(status); return next; });
+  function toggleGroup(key) {
+    setCollapsedGroups(previous => { const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next; });
   }
 
   return <>
@@ -66,7 +66,13 @@ export default function App() {
         </div>
       </main>
     </div>
-    {editor && <TaskEditor key={editor.task?.id || 'new'} task={editor.task} today={today} onSave={task => commit(current => putTask(current, task), editor.task ? 'Task updated.' : 'Task created.')} onDelete={id => commit(current => deleteTask(current, id), 'Task deleted.')} onClose={closeEditor} />}
+    {editor && <TaskEditor key={editor.task?.id || 'new'} task={editor.task} today={today} availableTags={groupTasksByTag(tasks).filter(group => group.key !== 'untagged').map(group => group.label)} onSave={(task, expected) => commit(current => {
+      if (editor.task) {
+        const existing = current.find(item => item.id === task.id);
+        if (!existing || JSON.stringify(existing) !== JSON.stringify(expected)) throw new Error('This task was changed or deleted in another tab. Your draft is kept here; close and reopen the task to use its latest version.');
+      }
+      return putTask(current, task);
+    }, editor.task ? 'Task updated.' : 'Task created.')} onDelete={id => commit(current => deleteTask(current, id), 'Task deleted.')} onClose={closeEditor} />}
     <div id="announcement" className="sr-only" aria-live="polite" role="status">{announcement}</div>
   </>;
 }

@@ -1,8 +1,13 @@
-import { STATUSES } from '../model.js';
+import { useState } from 'react';
+import { STATUSES, groupTasksByTag } from '../model.js';
 import { Icon } from './Icon.jsx';
 import { TaskCard } from './TaskCard.jsx';
 
 export function TasksPane({ tasks, allTaskCount, cardProps, collapsed, onToggle, collapsedGroups, onToggleGroup, onClear, toggleRef }) {
+  const [statusCollapse, setStatusCollapse] = useState(() => new Map());
+  function toggleStatus(key, initial) {
+    setStatusCollapse(previous => { const next = new Map(previous); next.set(key, !(previous.get(key) ?? initial)); return next; });
+  }
   const label = collapsed ? 'Expand Tasks' : 'Collapse Tasks';
   return <section className="pane tasks-pane" id="tasks-pane" aria-labelledby="tasks-title">
     <header className="pane-heading">
@@ -14,15 +19,29 @@ export function TasksPane({ tasks, allTaskCount, cardProps, collapsed, onToggle,
       </button>
     </header>
     <div id="task-groups" hidden={collapsed}>{STATUSES.map(status => {
-      const items = tasks.filter(task => task.status === status.id).sort((a, b) => a.priority - b.priority);
-      const groupCollapsed = collapsedGroups.has(status.id);
+      const items = tasks.filter(task => task.status === status.id);
+      const statusCollapsed = statusCollapse.get(status.id) ?? !items.length;
+      const statusId = `status-${status.id}`;
       const { active, ...events } = cardProps.drag.zone({ status: status.id });
-      return <section key={status.id} className={`status-group ${status.id}${groupCollapsed ? ' is-collapsed' : ''}${active ? ' drag-over' : ''}`} data-status={status.id} aria-label={`${status.label} tasks`} {...events}>
-        <header className="group-heading"><h3><button className="group-toggle" type="button" data-toggle-status={status.id} aria-expanded={!groupCollapsed} aria-controls={`group-${status.id}`} onClick={() => onToggleGroup(status.id)}>
+      return <section key={status.id} className={`status-group ${status.id}${statusCollapsed ? ' is-collapsed' : ''}${active ? ' drag-over' : ''}`} data-status={status.id} aria-label={`${status.label} tasks`} {...events}>
+        <header className="status-heading"><h3><button className="group-toggle" type="button" aria-expanded={!statusCollapsed} aria-controls={statusId} onClick={() => toggleStatus(status.id, !items.length)}>
           <span className="status-dot" /><span>{status.label}</span><span className="group-count">{items.length}</span><svg className="group-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
         </button></h3></header>
-        <div className="group-tasks" id={`group-${status.id}`} tabIndex={0} role="region" aria-label={`${status.label} task list`} hidden={groupCollapsed}>
-          {items.length ? items.map(task => <TaskCard key={task.id} task={task} {...cardProps} />) : <p className="empty-group">No tasks</p>}
+        <div className="status-tags" id={statusId} hidden={statusCollapsed}>
+          {items.length ? groupTasksByTag(items).map((group, index) => {
+            const collapseKey = JSON.stringify([status.id, group.key]);
+            const groupCollapsed = collapsedGroups.has(collapseKey);
+            const listId = `${statusId}-tag-${index}`;
+            const { active: tagActive, ...tagEvents } = cardProps.drag.zone({ status: status.id, tag: group.key === 'untagged' ? null : group.label });
+            return <section key={group.key} className={`tag-group${groupCollapsed ? ' is-collapsed' : ''}${tagActive ? ' drag-over' : ''}`} data-tag-group={group.key} aria-label={`${status.label}: ${group.label}`} {...tagEvents}>
+              <header className="group-heading"><h4><button className="group-toggle" type="button" aria-expanded={!groupCollapsed} aria-controls={listId} onClick={() => onToggleGroup(collapseKey)}>
+                <Icon name="tag" /><span className="tag-group-label">{group.label}</span><span className="group-count">{group.tasks.length}</span><svg className="group-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+              </button></h4></header>
+              <div className="group-tasks" id={listId} tabIndex={0} role="region" aria-label={`${status.label}: ${group.label} task list`} hidden={groupCollapsed}>
+                {group.tasks.map(task => <TaskCard key={task.id} task={task} {...cardProps} />)}
+              </div>
+            </section>;
+          }) : <p className="empty-group">No tasks</p>}
         </div>
       </section>;
     })}</div>

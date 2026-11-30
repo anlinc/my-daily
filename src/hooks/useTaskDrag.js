@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 
-export function useTaskDrag({ readOnly, onSchedule, onStatus }) {
+export function useTaskDrag({ readOnly, onSchedule, onStatus, onGroup }) {
   const current = useRef(null);
   const [dragging, setDragging] = useState(null);
   const [activeZone, setActiveZone] = useState(null);
@@ -13,14 +13,15 @@ export function useTaskDrag({ readOnly, onSchedule, onStatus }) {
     event.dataTransfer.setData('text/plain', task.id);
     event.dataTransfer.effectAllowed = 'move';
   }
-  function zone({ period, status }) {
-    const key = period ? `period:${period}` : `status:${status}`;
+  function zone({ period, status, tag }) {
+    const key = period ? `period:${period}` : tag !== undefined ? JSON.stringify(['tag', status, tag]) : `status:${status}`;
     const allowed = () => !readOnly && current.current && (!current.current.fromDay || Boolean(period));
     return {
       active: activeZone === key,
       onDragOver(event) {
         if (!allowed()) return;
         event.preventDefault();
+        event.stopPropagation();
         event.dataTransfer.dropEffect = 'move';
         setActiveZone(key);
       },
@@ -33,6 +34,7 @@ export function useTaskDrag({ readOnly, onSchedule, onStatus }) {
         event.stopPropagation();
         const { id } = current.current;
         if (period) onSchedule(id, period);
+        else if (tag !== undefined) onGroup(id, status, tag);
         else onStatus(id, status);
         end();
       },

@@ -53,3 +53,18 @@ test('a stale write loads current server tasks and reports the conflict', async 
   expect(result.current.tasks).toEqual([task]);
   expect(result.current.warning).toContain('another tab');
 });
+
+test('validation errors during a drop preserve tasks and show a warning without sending a write', async () => {
+  const fetch = vi.fn(async () => reply({ tasks: [task], revision: 1 }));
+  vi.stubGlobal('fetch', fetch);
+  const { result } = renderHook(useTasks);
+  await waitFor(() => expect(result.current.readOnly).toBe(false));
+  const before = fetch.mock.calls.length;
+  let saved;
+  await act(async () => { saved = await result.current.commit(() => { throw new Error('Use at most 20 tags per task.'); }, 'Tagged'); });
+  expect(saved).toBe(false);
+  expect(result.current.tasks).toEqual([task]);
+  expect(result.current.warning).toContain('at most 20 tags');
+  expect(result.current.readOnly).toBe(false);
+  expect(fetch.mock.calls.length).toBe(before);
+});

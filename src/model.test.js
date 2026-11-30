@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { localDate, readTasks, putTask, scheduleTask, deleteTask } from './model.js';
+import { localDate, readTasks, putTask, scheduleTask, deleteTask, normalizeTags, groupTasksByTag, assignTaskGroup } from './model.js';
 const task = (overrides = {}) => ({ id: 'task-1', title: 'Plan the week', description: 'Make some space.', dueDate: '2026-11-30', priority: 2, status: 'not-started', schedule: null, ...overrides });
 
 test('create, update status, and round-trip through storage without duplicates', () => {
@@ -69,4 +69,34 @@ test('rejects unsafe link schemes, malformed links, and invalid link objects', (
     assert.throws(() => putTask([], task({ links })));
   }
   assert.equal(putTask([], task())[0].links, undefined);
+});
+
+
+test('normalizes arbitrary text tags and preserves them through updates and storage', () => {
+  assert.deepEqual(normalizeTags([' Work ', 'work', '', 'Engineering, Metrics', '日本語', '<script>']), ['Work', 'Engineering, Metrics', '日本語', '<script>']);
+  const tagged = putTask([], task({ tags: ['Work', 'Personal'] }));
+  assert.deepEqual(readTasks(JSON.stringify(tagged)), tagged);
+  assert.deepEqual(scheduleTask(tagged, 'task-1', 'all-day', '2026-11-30')[0].tags, ['Work', 'Personal']);
+  assert.equal(putTask(tagged, { ...tagged[0], tags: [] })[0].tags, undefined);
+  for (const tags of [null, 'Work', [42], ['x'.repeat(81)], Array.from({ length: 21 }, (_, i) => String(i))]) assert.throws(() => normalizeTags(tags));
+});
+test('groups by case-insensitive tags, sorts by status and priority, and separates untagged', () => {
+  const items = [task({ id: 'done', status: 'done', priority: 0, tags: ['Work'] }), task({ id: 'urgent', priority: 0, tags: ['work', 'Personal'] }), task({ id: 'normal', tags: ['Work'] }), task({ id: 'none' }), task({ id: 'named', tags: ['Untagged'] })];
+  const groups = groupTasksByTag(items);
+  assert.deepEqual(groups.map(group => group.key), ['tag:personal', 'tag:untagged', 'tag:work', 'untagged']);
+  assert.deepEqual(groups.find(group => group.key === 'tag:work').tasks.map(item => item.id), ['urgent', 'normal', 'done']);
+  assert.equal(items[0].id, 'done');
+  assert.deepEqual(groupTasksByTag([]), [{ key: 'untagged', label: 'Untagged', tasks: [] }]);
+});
+
+test('group drops add a tag without duplicates, preserve tags for status-only drops, and clear for Untagged', () => {
+  const original = task({ tags: ['Work'] });
+  const tagged = assignTaskGroup([original], original.id, 'in-progress', 'Personal');
+  assert.deepEqual(tagged[0].tags, ['Work', 'Personal']);
+  assert.equal(tagged[0].status, 'in-progress');
+  assert.deepEqual(assignTaskGroup(tagged, original.id, 'done', 'personal')[0].tags, ['Work', 'Personal']);
+  assert.deepEqual(assignTaskGroup(tagged, original.id, 'done')[0].tags, ['Work', 'Personal']);
+  assert.equal(assignTaskGroup(tagged, original.id, 'done', null)[0].tags, undefined);
+  assert.equal(original.status, 'not-started');
+  assert.deepEqual(original.tags, ['Work']);
 });

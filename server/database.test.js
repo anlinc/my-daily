@@ -78,3 +78,12 @@ test('service links persist after reopening an existing database', () => {
   const reopened = openStore(filename); stores.push(reopened);
   expect(reopened.read().tasks).toEqual([linked]);
 });
+
+test('tags persist in SQLite and old tasks can be tagged without a schema migration', () => {
+  const { store, filename } = setup();
+  store.write([task()], 0);
+  const tagged = { ...task(), tags: ['Engineering, Metrics', '日本語'] };
+  store.write([tagged], 1); store.close(); stores.pop();
+  const reopened = openStore(filename); stores.push(reopened);
+  expect(reopened.read().tasks).toEqual([tagged]);
+});
