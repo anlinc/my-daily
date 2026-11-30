@@ -126,6 +126,23 @@ describe('React task management', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
     expect(saved()).toEqual([]);
   });
+  test('supports Blocked and an Other link in the editor, Tasks, and My Day', async () => {
+    const { user, container } = await setup([task()]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    await user.selectOptions(screen.getByLabelText('Status', { exact: true }), 'blocked');
+    await user.type(screen.getByLabelText('Other link', { exact: true }), 'https://example.com/notes');
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    expect(saved()[0]).toMatchObject({ status: 'blocked', links: { other: 'https://example.com/notes' } });
+    expect(container.querySelectorAll('[data-status="blocked"] .task-card')).toHaveLength(1);
+    const link = screen.getByRole('link', { name: 'Open Other link for Plan the release' });
+    expect(link).toHaveAttribute('href', 'https://example.com/notes');
+    expect(link).toHaveAttribute('target', '_blank');
+    dragCard(container.querySelector('[data-status="blocked"] .task-card'), container.querySelector('[data-period="all-day"]'));
+    await waitFor(() => expect(screen.getByLabelText('Status for Plan the release')).toHaveValue('blocked'));
+    expect(screen.getByText('0 / 1')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Status for Plan the release'), 'done');
+    expect(saved()[0].links.other).toBe('https://example.com/notes');
+  });
   test('adds, previews, edits, and removes service links in both panes', async () => {
     const { user, container } = await setup([task()]);
     expect(screen.queryByRole('link', { name: /Open GitHub/ })).not.toBeInTheDocument();
@@ -184,7 +201,7 @@ describe('React task management', () => {
   });
   test('groups by status first, then tags, preserving independent tag collapse and drag updates', async () => {
     const { user, container } = await setup([task({ tags: ['Work', 'Shared'] })]);
-    expect(container.querySelectorAll('#task-groups > [data-status]')).toHaveLength(4);
+    expect(container.querySelectorAll('#task-groups > [data-status]')).toHaveLength(5);
     const notStarted = container.querySelector('[data-status="not-started"]');
     const done = container.querySelector('[data-status="done"]');
     expect(notStarted.querySelectorAll('[data-tag-group]')).toHaveLength(2);

@@ -409,3 +409,7 @@ select option { background-color: var(--value-bg); color: var(--value-text); }
 .day-pane > .pane-heading { flex-wrap: wrap; }
 .day-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .import-yesterday { min-height: 32px; padding: 6px 10px; font-size: 12px; }
+
+select:is([name="status"], [data-task-status]):has(option[value="blocked"]:checked),
+select:is([name="status"], [data-task-status]) option[value="blocked"] { --value-bg: var(--color-danger-bg); --value-text: var(--color-danger-ink); --value-border: var(--color-danger-border); }
+.status-group.blocked { --status-ink: var(--color-danger-ink); --status-bg: var(--color-danger-surface); --status-border: var(--color-danger-border); }

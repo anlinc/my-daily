@@ -1,6 +1,7 @@
 export const STATUSES = [
   { id: 'not-started', label: 'Not started' },
   { id: 'in-progress', label: 'In progress' },
+  { id: 'blocked', label: 'Blocked' },
   { id: 'done', label: 'Done' },
   { id: 'wont-do', label: 'Won’t do' },
 ];
@@ -14,6 +15,7 @@ export const LINK_TYPES = [
   { id: 'github', label: 'GitHub', placeholder: 'https://github.com/…' },
   { id: 'confluence', label: 'Confluence', placeholder: 'https://your-team.atlassian.net/wiki/…' },
   { id: 'codex', label: 'Codex', placeholder: 'https://… or codex://…' },
+  { id: 'other', label: 'Other', placeholder: 'https://…' },
 ];
 
 function validateLinks(links) {

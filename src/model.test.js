@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { localDate, readTasks, putTask, scheduleTask, deleteTask, normalizeTags, groupTasksByTag, assignTaskGroup } from './model.js';
+import { STATUSES, localDate, readTasks, putTask, scheduleTask, deleteTask, normalizeTags, groupTasksByTag, assignTaskGroup } from './model.js';
 const task = (overrides = {}) => ({ id: 'task-1', title: 'Plan the week', description: 'Make some space.', dueDate: '2026-11-30', priority: 2, status: 'not-started', schedule: null, ...overrides });
 
 test('create, update status, and round-trip through storage without duplicates', () => {
@@ -28,8 +28,8 @@ test('schedules are date-specific, and deletion removes the scheduled task', () 
   assert.deepEqual(deleteTask(tasks, 'task-1'), [task({ id: 'task-2' })]);
   assert.deepEqual(scheduleTask(tasks, 'unknown', 'morning', '2026-11-30'), tasks);
 });
-test('all four statuses and priorities are supported', () => {
-  for (const status of ['not-started', 'in-progress', 'done', 'wont-do']) {
+test('all statuses and priorities are supported', () => {
+  for (const { id: status } of STATUSES) {
     for (const priority of [0, 1, 2, 3]) assert.equal(putTask([], task({ status, priority }))[0].status, status);
   }
 });
@@ -99,4 +99,10 @@ test('group drops add a tag without duplicates, preserve tags for status-only dr
   assert.equal(assignTaskGroup(tagged, original.id, 'done', null)[0].tags, undefined);
   assert.equal(original.status, 'not-started');
   assert.deepEqual(original.tags, ['Work']);
+});
+
+test('Other links accept web URLs and reject unsafe or app-specific schemes', () => {
+  const linked = putTask([], task({ status: 'blocked', links: { other: ' https://example.com/notes ' } }));
+  assert.equal(readTasks(JSON.stringify(linked))[0].links.other, 'https://example.com/notes');
+  for (const other of ['javascript:alert(1)', 'data:text/html,test', 'codex://threads/example', '/relative']) assert.throws(() => putTask([], task({ links: { other } })));
 });

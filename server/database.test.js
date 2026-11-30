@@ -78,7 +78,7 @@ test('HTTP API validates writes, rejects cross-origin requests and survives a fr
 
 test('service links persist after reopening an existing database', () => {
   const { store, filename } = setup();
-  const linked = { ...task(), links: { github: 'https://github.com/anlinc/my-daily', confluence: 'https://team.atlassian.net/wiki/page', codex: 'codex://threads/example' } };
+  const linked = { ...task(), status: 'blocked', links: { other: 'https://example.com/notes', github: 'https://github.com/anlinc/my-daily', confluence: 'https://team.atlassian.net/wiki/page', codex: 'codex://threads/example' } };
   store.write([task()], 0);
   store.write([linked], 1);
   store.close(); stores.pop();
@@ -156,4 +156,12 @@ test('legacy migration preserves missing archived tasks even after an empty day 
   expect(store.read().tasks[0].schedule).toBeNull();
   store.migrate([task()], '2026-12-01');
   expect(store.history('2026-11-30')).toHaveLength(1);
+});
+
+test('blocked tasks are archived but yesterday import remains limited to not started and in progress', () => {
+  const { store } = setup();
+  const blocked = { ...task(), status: 'blocked', links: { other: 'https://example.com/notes' } };
+  store.write([blocked], 0); store.rollover('2026-12-01');
+  expect(store.history('2026-11-30')).toEqual([blocked]);
+  expect(store.importYesterday('2026-12-01').imported).toBe(0);
 });
