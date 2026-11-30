@@ -74,7 +74,7 @@ test('installed service survives launcher exit, recovers crashes, preserves task
   }
 }, 90000);
 
-test('workspace client forwards commands and opens a loopback-only SSH tunnel', async () => {
+test.each(['test-workspace', 'workspace-test-workspace'])('workspace client accepts %s and opens a loopback-only SSH tunnel', async name => {
   const home = mkdtempSync(join(tmpdir(), 'mydaily-client-'));
   const bin = join(home, 'bin'); mkdirSync(bin);
   const calls = join(home, 'calls');
@@ -92,7 +92,7 @@ if(process.argv.includes('-N')) {
   const env = { ...process.env, HOME: home, MY_DAILY_HOME: join(home, '.my-daily'), PATH: `${bin}:${process.env.PATH}`, TEST_CALLS: calls, TEST_OPEN: join(home, 'opened'), TEST_LOCAL_PORT: String(localPort) };
   const cli = (...args) => exec(process.execPath, [join(root, 'cli/mydaily.mjs'), ...args], { env, timeout: 10000 });
   try {
-    await cli('_remote', 'test-workspace', '3000', String(localPort));
+    await cli('_remote', name, '3000', String(localPort));
     expect((await cli('status')).stdout).toContain('running remotely');
     expect((await cli()).stdout).toContain(`http://localhost:${localPort}`);
     const commands = readFileSync(calls, 'utf8').trim().split('\n').map(line => JSON.parse(line));
@@ -104,3 +104,21 @@ if(process.argv.includes('-N')) {
     expect(readFileSync(env.TEST_OPEN, 'utf8')).toBe(`http://localhost:${localPort}`);
   } finally { rmSync(home, { recursive: true, force: true }); }
 }, 15000);
+
+test.each(['test-workspace', 'workspace-test-workspace'])('installer checks the canonical SSH target for %s before building', async name => {
+  const home = mkdtempSync(join(tmpdir(), 'mydaily-install-host-'));
+  const bin = join(home, 'bin'); mkdirSync(bin);
+  const argsFile = join(home, 'ssh-args'); const npmFile = join(home, 'npm-called');
+  writeFileSync(join(bin, 'ssh'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$TEST_SSH_ARGS"\nexit 1\n', { mode: 0o755 });
+  writeFileSync(join(bin, 'npm'), '#!/bin/sh\ntouch "$TEST_NPM_FILE"\nexit 99\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, TEST_SSH_ARGS: argsFile, TEST_NPM_FILE: npmFile };
+  try {
+    const failure = await exec('bash', ['install.sh', '--workspace', name], { cwd: root, env }).catch(error => error);
+    expect(failure.code).toBe(1);
+    expect(failure.stderr).toContain('Cannot connect to workspace-test-workspace');
+    const args = readFileSync(argsFile, 'utf8');
+    expect(args.split('\n')).toContain('workspace-test-workspace');
+    expect(args).not.toContain('workspace-workspace-');
+    expect(existsSync(npmFile)).toBe(false);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});

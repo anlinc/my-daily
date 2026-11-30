@@ -6,16 +6,26 @@ if [[ $# -gt 0 ]]; then
   if [[ $# != 2 || "$1" != --workspace || ! "$2" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
     echo 'Usage: ./install.sh [--workspace <name>]' >&2; exit 2
   fi
-  workspace="$2"
+  workspace="${2#workspace-}"
+  if [[ ! "$workspace" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
+    echo 'Use a workspace name or its workspace-<name> SSH alias.' >&2; exit 2
+  fi
 fi
 command -v node >/dev/null || { echo 'Install Node.js 24 LTS from https://nodejs.org/en/download, then rerun ./install.sh.' >&2; exit 1; }
 node -e 'const [major,minor]=process.versions.node.split(".").map(Number);if(major<22||(major===22&&minor<13)){console.error("Install Node.js 24 LTS, then rerun ./install.sh.");process.exit(1)}'
+if [[ -n "$workspace" ]]; then
+  command -v ssh >/dev/null || { echo 'ssh is required.' >&2; exit 1; }
+  host="workspace-$workspace"
+  echo "Checking SSH access to $host..."
+  if ! ssh -o BatchMode=yes -o ConnectTimeout=20 "$host" true; then
+    echo "Cannot connect to $host. Check the name with workspaces list and verify SSH access before retrying." >&2
+    exit 1
+  fi
+fi
 cd "$here"
 npm ci
 npm run build
 if [[ -z "$workspace" ]]; then exec bash "$here/scripts/install-runtime.sh"; fi
-command -v ssh >/dev/null || { echo 'ssh is required.' >&2; exit 1; }
-host="workspace-$workspace"
 # Copy only the production bundle and runtime. No task files or credentials are sent.
 tar -czf - dist server cli scripts/install-runtime.sh src/model.js src/dates.js package.json package-lock.json | ssh -o BatchMode=yes -o ConnectTimeout=20 "$host" '
   set -eu

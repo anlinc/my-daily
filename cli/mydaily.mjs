@@ -168,7 +168,7 @@ try {
     write(configFile, { port, database: resolve(process.env.MY_DAILY_DB || previous?.database || join(home, 'tasks.sqlite')), enabled: previous?.enabled ?? true });
     cronInstall();
   } else if (command === '_remote') {
-    const name = process.argv[3]; const port = Number(process.argv[4] || 3000); const localPort = Number(process.argv[5] || port);
+    const name = (process.argv[3] || '').replace(/^workspace-/, ''); const port = Number(process.argv[4] || 3000); const localPort = Number(process.argv[5] || port);
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name) || ![port, localPort].every(p => Number.isInteger(p) && p > 0 && p < 65536)) throw new Error('Invalid workspace name or port.');
     write(clientFile, { host: `workspace-${name}`, port, localPort });
   } else {
