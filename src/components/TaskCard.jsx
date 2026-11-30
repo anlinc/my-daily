@@ -1,12 +1,10 @@
 import { LINK_TYPES, STATUSES } from '../model.js';
 import { Icon } from './Icon.jsx';
+import { formatDueDate } from '../dates.js';
 
 function DueDate({ task, today }) {
   if (!task.dueDate) return null;
-  const date = new Date(`${task.dueDate}T12:00:00`);
-  const label = task.dueDate === today ? 'Today' : date.toLocaleDateString(undefined, {
-    month: 'short', day: 'numeric', ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
-  });
+  const label = formatDueDate(task.dueDate, today);
   const overdue = task.dueDate < today && !['done', 'wont-do'].includes(task.status);
   return <span className={`due-date${overdue ? ' overdue' : ''}`}>{overdue ? 'Overdue · ' : ''}{label}</span>;
 }

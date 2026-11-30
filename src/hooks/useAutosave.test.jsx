@@ -42,3 +42,11 @@ test('invalid edits stay unsaved without issuing a request', async () => {
   expect(onSave).not.toHaveBeenCalled();
   expect(result.current.error).toContain('title');
 });
+
+test('equivalent task objects do not trigger a save because of property ordering', async () => {
+  const onSave = vi.fn().mockResolvedValue(true);
+  const { result, rerender } = renderHook(({ value }) => useAutosave({ value, task, onSave }), { initialProps: { value: task } });
+  rerender({ value: Object.fromEntries(Object.entries(task).reverse()) });
+  await act(async () => { expect(await result.current.flush()).toBe(true); });
+  expect(onSave).not.toHaveBeenCalled();
+});

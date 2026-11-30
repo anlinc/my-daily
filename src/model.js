@@ -1,3 +1,6 @@
+import { validDate } from './dates.js';
+export { localDate, validDate, previousDay } from './dates.js';
+
 export const STATUSES = [
   { id: 'not-started', label: 'Not started' },
   { id: 'in-progress', label: 'In progress' },
@@ -70,14 +73,6 @@ export function groupTasksByTag(tasks) {
 }
 
 export const STORAGE_KEY = 'my-daily.tasks.v1';
-export function localDate(date = new Date()) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-export function validDate(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T12:00:00`);
-  return !Number.isNaN(date.getTime()) && localDate(date) === value;
-}
 export function validateTask(task) {
   if (!task || typeof task !== 'object') throw new Error('Invalid task.');
   if (typeof task.id !== 'string' || !task.id) throw new Error('Task ID is missing.');
@@ -117,11 +112,4 @@ export function assignTaskGroup(tasks, id, status, tag) {
   if (!task) return tasks;
   const tags = tag === undefined ? task.tags : tag === null ? [] : normalizeTags([...(task.tags || []), tag]);
   return putTask(tasks, { ...task, status, tags });
-}
-
-export function previousDay(day) {
-  if (!validDate(day)) throw new Error('Choose a valid date.');
-  const date = new Date(`${day}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - 1);
-  return date.toISOString().slice(0, 10);
 }

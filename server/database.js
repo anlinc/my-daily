@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { readTasks, validDate, previousDay } from '../src/model.js';
+import { validTimeZone } from '../src/dates.js';
 
 export function openStore(filename = process.env.MY_DAILY_DB || join(homedir(), '.my-daily', 'tasks.sqlite')) {
   filename = resolve(filename);
@@ -51,8 +52,7 @@ export function openStore(filename = process.env.MY_DAILY_DB || join(homedir(), 
   function registerZone(zone) {
     if (zone === undefined) return;
     if (typeof zone !== 'string' || zone.length > 100) throw new Error('Choose a valid timezone.');
-    try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); }
-    catch { throw new Error('Choose a valid timezone.'); }
+    if (!validTimeZone(zone)) throw new Error('Choose a valid timezone.');
     if (timeZone() !== zone) db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('timeZone', zone);
   }
   function timeZone() { return db.prepare('SELECT value FROM settings WHERE key=?').get('timeZone')?.value || null; }

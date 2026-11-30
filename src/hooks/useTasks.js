@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readTasks, STORAGE_KEY, localDate } from '../model.js';
+import { deviceTimeZone } from '../dates.js';
 
 async function request(path, options = {}) {
   const response = await fetch(path, { ...options, headers: { 'Content-Type': 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(15000) });
@@ -11,7 +12,7 @@ async function request(path, options = {}) {
 export function useTasks(today = localDate()) {
   const dateRef = useRef(today);
   dateRef.current = today;
-  const dayRequest = () => ({ method: 'POST', body: JSON.stringify({ date: today, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
+  const dayRequest = () => ({ method: 'POST', body: JSON.stringify({ date: today, timeZone: deviceTimeZone() }) });
   const [state, setState] = useState({ tasks: [], revision: null, readOnly: true, warning: 'Loading tasks…' });
   const current = useRef(state);
   const busy = useRef(false);

@@ -65,6 +65,10 @@ test('HTTP API validates writes, rejects cross-origin requests and survives a fr
     expect((await write({ tasks: [], revision: 0 })).status).toBe(409);
     expect((await write({ tasks: [], revision: 1 }, { Origin: 'https://example.com' })).status).toBe(403);
     expect((await write({ tasks: 'bad', revision: 1 })).status).toBe(400);
+    const malformed = await fetch(`${base}/api/tasks`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{broken' });
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toEqual({ error: 'Invalid JSON.' });
+    expect((await fetch(`${base}/api/tasks`, { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: '{}' })).status).toBe(415);
     expect(store.read().tasks).toEqual([task()]);
     const rollover = await fetch(`${base}/api/day/rollover`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: '2026-12-01', timeZone: 'America/New_York' }) });
     expect(rollover.status).toBe(200);

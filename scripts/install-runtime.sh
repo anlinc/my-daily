@@ -15,8 +15,10 @@ stage="$(mktemp -d "$HOME/.local/share/.mydaily-install.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 cp -R "$here/dist" "$here/server" "$here/cli" "$stage/"
 mkdir -p "$stage/src"
-cp "$here/src/model.js" "$stage/src/"
-printf '{"type":"module"}\n' > "$stage/package.json"
+cp "$here/src/model.js" "$here/src/dates.js" "$stage/src/"
+cp "$here/package.json" "$here/package-lock.json" "$stage/"
+# Resolve pinned runtime dependencies before touching the running installation.
+(cd "$stage" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
 if [[ -f "$target/cli/mydaily.mjs" && -f "$state/service.json" && ! -f "$state/remote.json" ]]; then
   "$node_bin" "$target/cli/mydaily.mjs" stop --quiet
 fi

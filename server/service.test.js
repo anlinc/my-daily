@@ -23,12 +23,15 @@ test('installed service survives launcher exit, recovers crashes, preserves task
   // The service test uses a tiny fixture bundle so npm test also works before npm run build.
   const source = join(home, 'source'); mkdirSync(source);
   for (const folder of ['server', 'cli', 'scripts']) cpSync(join(root, folder), join(source, folder), { recursive: true });
-  mkdirSync(join(source, 'src')); cpSync(join(root, 'src/model.js'), join(source, 'src/model.js'));
+  mkdirSync(join(source, 'src'));
+  for (const name of ['model.js', 'dates.js']) cpSync(join(root, 'src', name), join(source, 'src', name));
+  for (const name of ['package.json', 'package-lock.json']) cpSync(join(root, name), join(source, name));
   mkdirSync(join(source, 'dist')); writeFileSync(join(source, 'dist/index.html'), '<div id="root"></div>');
   const fakeBin = join(home, 'bin'); mkdirSync(fakeBin);
   const cronfile = join(home, 'crontab'); writeFileSync(cronfile, '# Existing user jobs\n0 1 * * * true\n');
   writeFileSync(join(fakeBin, 'crontab'), '#!/bin/sh\nif [ "$1" = "-l" ]; then cat "$TEST_CRONTAB"; else cat > "$TEST_CRONTAB"; fi\n', { mode: 0o755 });
-  const env = { ...process.env, HOME: home, MY_DAILY_HOME: join(home, '.my-daily'), MY_DAILY_DB: join(home, 'data', 'tasks.sqlite'), PORT: String(port), PATH: `${fakeBin}:${process.env.PATH}`, TEST_CRONTAB: cronfile };
+  writeFileSync(join(fakeBin, 'npm'), '#!/bin/sh\n[ "$*" = "ci --omit=dev --ignore-scripts --no-audit --no-fund" ] || exit 1\nln -s "$TEST_NODE_MODULES" node_modules\n', { mode: 0o755 });
+  const env = { ...process.env, TEST_NODE_MODULES: join(root, 'node_modules'), HOME: home, MY_DAILY_HOME: join(home, '.my-daily'), MY_DAILY_DB: join(home, 'data', 'tasks.sqlite'), PORT: String(port), PATH: `${fakeBin}:${process.env.PATH}`, TEST_CRONTAB: cronfile };
   const launcher = join(home, '.local/bin/mydaily');
   const cli = (...args) => exec(launcher, args, { env, timeout: 20000 });
   const state = () => JSON.parse(readFileSync(join(home, '.my-daily/process.json'), 'utf8'));

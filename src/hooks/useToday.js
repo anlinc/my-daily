@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { localDate } from '../model.js';
+import { localDate, nextMidnight, deviceTimeZone } from '../dates.js';
 
 export function useToday() {
   const [today, setToday] = useState(localDate);
@@ -8,8 +8,7 @@ export function useToday() {
     function update() {
       const now = new Date(); current = localDate(now); setToday(current);
       clearTimeout(timer);
-      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-      timer = setTimeout(update, Math.max(1, midnight.getTime() - now.getTime()));
+      timer = setTimeout(update, Math.max(1, nextMidnight(now.getTime(), deviceTimeZone()) - now.getTime()));
     }
     update();
     const check = setInterval(() => { if (localDate() !== current) update(); }, 30_000);

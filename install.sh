@@ -17,7 +17,7 @@ if [[ -z "$workspace" ]]; then exec bash "$here/scripts/install-runtime.sh"; fi
 command -v ssh >/dev/null || { echo 'ssh is required.' >&2; exit 1; }
 host="workspace-$workspace"
 # Copy only the production bundle and runtime. No task files or credentials are sent.
-tar -czf - dist server cli scripts/install-runtime.sh src/model.js | ssh -o BatchMode=yes -o ConnectTimeout=20 "$host" '
+tar -czf - dist server cli scripts/install-runtime.sh src/model.js src/dates.js package.json package-lock.json | ssh -o BatchMode=yes -o ConnectTimeout=20 "$host" '
   set -eu
   stage=$(mktemp -d)
   trap '\''rm -rf "$stage"'\'' EXIT

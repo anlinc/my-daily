@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react';
+import equal from 'fast-deep-equal';
+import { formatDayHeading } from './dates.js';
 import { deleteTask, putTask, scheduleTask, groupTasksByTag, assignTaskGroup } from './model.js';
 import { useTasks } from './hooks/useTasks.js';
 import { useToday } from './hooks/useToday.js';
@@ -56,7 +58,7 @@ export default function App() {
     <div ref={rootRef} className={`shell${drag.dragging ? ' is-dragging' : ''}`}>
       <header className="topbar">
         <a className="brand" href="/" aria-label="MY DAILY home"><h1 aria-label="MY DAILY">{['MY', 'DAILY'].map(word => <span key={word} className="brand-word" aria-hidden="true">{[...word].map((letter, index) => <span key={index}>{letter}</span>)}</span>)}</h1></a>
-        <div className="header-actions"><p className="date-label" id="today-label">{new Date(`${today}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase()}</p><button ref={newTaskRef} className="button primary" id="new-task" disabled={readOnly} onClick={() => setEditor({ task: null })}><Icon name="plus" /> New task</button></div>
+        <div className="header-actions"><p className="date-label" id="today-label">{formatDayHeading(today)}</p><button ref={newTaskRef} className="button primary" id="new-task" disabled={readOnly} onClick={() => setEditor({ task: null })}><Icon name="plus" /> New task</button></div>
       </header>
       <main>
         <div id="storage-warning" className="warning" role="alert" hidden={!warning}>{warning}</div>
@@ -69,7 +71,7 @@ export default function App() {
     {editor && <TaskEditor key={editor.task?.id || 'new'} task={editor.task} today={today} availableTags={groupTasksByTag(tasks).filter(group => group.key !== 'untagged').map(group => group.label)} onSave={(task, expected) => commit(current => {
       if (editor.task) {
         const existing = current.find(item => item.id === task.id);
-        if (!existing || JSON.stringify(existing) !== JSON.stringify(expected)) throw new Error('This task was changed or deleted in another tab. Your draft is kept here; close and reopen the task to use its latest version.');
+        if (!existing || !equal(existing, expected)) throw new Error('This task was changed or deleted in another tab. Your draft is kept here; close and reopen the task to use its latest version.');
       }
       return putTask(current, task);
     }, editor.task ? 'Task updated.' : 'Task created.')} onDelete={id => commit(current => deleteTask(current, id), 'Task deleted.')} onClose={closeEditor} />}

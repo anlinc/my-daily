@@ -5,6 +5,7 @@ import { join, resolve, dirname } from 'node:path';
 import { homedir, platform } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const app = fileURLToPath(new URL('../', import.meta.url));
 const home = process.env.MY_DAILY_HOME || join(homedir(), '.my-daily');
@@ -43,7 +44,6 @@ async function health(settings) {
   } catch { return null; }
 }
 function alive(pid) { try { process.kill(pid, 0); return true; } catch { return false; } }
-async function delay(ms) { await new Promise(resolve => setTimeout(resolve, ms)); }
 // A short-lived CLI lock serializes starts, stops and cron. It never owns the server.
 async function locked(fn) {
   mkdirSync(home, { recursive: true, mode: 0o700 });
