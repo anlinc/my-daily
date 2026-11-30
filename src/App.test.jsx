@@ -1,0 +1,192 @@
+import { StrictMode } from 'react';
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, test, vi } from 'vitest';
+import App from './App.jsx';
+import { localDate, STORAGE_KEY } from './model.js';
+
+const task = (overrides = {}) => ({ id: 'one', title: 'Plan the release', description: '**Important** notes', dueDate: '', priority: 2, status: 'not-started', schedule: null, ...overrides });
+const scheduled = (overrides = {}) => task({ schedule: { date: localDate(), period: 'all-day' }, ...overrides });
+const saved = () => JSON.parse(localStorage.getItem(STORAGE_KEY));
+function setup(tasks = []) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+  const result = render(<StrictMode><App /></StrictMode>);
+  return { ...result, user: userEvent.setup() };
+}
+function dragCard(source, target) {
+  const dataTransfer = { setData: vi.fn(), dropEffect: 'none', effectAllowed: 'none' };
+  fireEvent.dragStart(source.querySelector('.drag-handle'), { dataTransfer });
+  const over = createEvent.dragOver(target, { dataTransfer, cancelable: true });
+  fireEvent(target, over);
+  fireEvent.drop(target, { dataTransfer });
+  fireEvent.dragEnd(source, { dataTransfer });
+  return over.defaultPrevented;
+}
+function broadcast(raw) {
+  localStorage.setItem(STORAGE_KEY, raw);
+  fireEvent(window, new StorageEvent('storage', { key: STORAGE_KEY }));
+}
+
+describe('React task management', () => {
+  test('loads existing tasks without changing their format or storage key', () => {
+    const items = [task(), scheduled({ id: 'two', title: 'Focus task' })];
+    const { container } = setup(items);
+    expect(container.querySelectorAll('.tasks-pane .task-card')).toHaveLength(1);
+    expect(container.querySelectorAll('.day-pane .task-card')).toHaveLength(1);
+    expect(screen.getByText('1 planned')).toBeInTheDocument();
+    expect(saved()).toEqual(items);
+  });
+  test('creates and edits a task through the real React form', async () => {
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: 'New task', exact: true }));
+    await user.type(screen.getByRole('textbox', { name: /Title/ }), 'Book a haircut');
+    await user.type(screen.getByLabelText('Description', { exact: true }), 'Call **the salon**');
+    await user.selectOptions(screen.getByLabelText('Priority'), '0');
+    await user.click(screen.getByRole('button', { name: 'Create task' }));
+    expect(saved()[0]).toMatchObject({ title: 'Book a haircut', description: 'Call **the salon**', priority: 0, schedule: null });
+    await user.click(screen.getByRole('button', { name: 'Book a haircut' }));
+    await user.clear(screen.getByRole('textbox', { name: /Title/ }));
+    await user.type(screen.getByRole('textbox', { name: /Title/ }), 'Book an appointment');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(saved()).toHaveLength(1);
+    expect(saved()[0].title).toBe('Book an appointment');
+  });
+  test('cancels edits without persisting the draft', async () => {
+    const original = task();
+    const { user } = setup([original]);
+    await user.click(screen.getByRole('button', { name: original.title }));
+    await user.type(screen.getByLabelText('Description', { exact: true }), ' unsaved');
+    await user.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
+    expect(saved()).toEqual([original]);
+    expect(screen.queryByRole('dialog', { name: 'Edit task' })).not.toBeInTheDocument();
+  });
+  test('previews Markdown and saves the original source even when Preview is selected', async () => {
+    const { user, container } = setup([task()]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    const input = screen.getByLabelText('Description', { exact: true });
+    fireEvent.change(input, { target: { value: '## Checklist\n\n- [x] **Ready**\n\n<script>window.injected=true</script>' } });
+    await user.click(screen.getByRole('tab', { name: 'Preview' }));
+    expect(within(screen.getByRole('tabpanel', { name: 'Preview' })).getByRole('heading', { name: 'Checklist' })).toBeInTheDocument();
+    expect(container.querySelector('#description-preview strong')).toHaveTextContent('Ready');
+    expect(container.querySelector('#description-preview script')).toBeNull();
+    expect(container.querySelector('#description-preview input')).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(saved()[0].description).toContain('## Checklist');
+    expect(saved()[0].description).toContain('<script>');
+  });
+  test('keeps keyboard tab switching and unsaved Markdown intact', async () => {
+    const { user } = setup([task()]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    await user.click(screen.getByRole('tab', { name: 'Preview' }));
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('tab', { name: 'Markdown' })).toHaveFocus();
+    expect(screen.getByLabelText('Description', { exact: true })).toHaveValue('**Important** notes');
+  });
+  test('uses and destroys the calendar widget with the editor', async () => {
+    const { user, container } = setup([task({ dueDate: '2026-12-15' })]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    expect(screen.getByLabelText('Due date', { exact: true })).toHaveValue('Dec 15, 2026');
+    expect(container.querySelectorAll('.flatpickr-calendar')).toHaveLength(1);
+    const input = container.querySelector('input[name="dueDate"]');
+    act(() => input._flatpickr.setDate('2026-12-20', true));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(saved()[0].dueDate).toBe('2026-12-20');
+    expect(container.querySelectorAll('.flatpickr-calendar')).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    expect(container.querySelectorAll('.flatpickr-calendar')).toHaveLength(1);
+  });
+  test('schedules tasks only once and moves them between day sections', () => {
+    const { container } = setup([task()]);
+    expect(dragCard(container.querySelector('.tasks-pane .task-card'), container.querySelector('[data-period="all-day"]'))).toBe(true);
+    expect(container.querySelectorAll('.tasks-pane .task-card')).toHaveLength(0);
+    expect(saved()[0].schedule).toEqual({ date: localDate(), period: 'all-day' });
+    dragCard(container.querySelector('.day-pane .task-card'), container.querySelector('[data-period="evening"]'));
+    expect(container.querySelectorAll('[data-period="evening"] .task-card')).toHaveLength(1);
+    expect(saved()).toHaveLength(1);
+  });
+  test('rejects dragging My Day tasks into a status category or collapsed folder', async () => {
+    const original = scheduled();
+    const { container, user } = setup([original]);
+    expect(dragCard(container.querySelector('.day-pane .task-card'), container.querySelector('[data-status="done"]'))).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Collapse Tasks' }));
+    expect(dragCard(container.querySelector('.day-pane .task-card'), screen.getByRole('button', { name: 'Expand Tasks' }))).toBe(false);
+    expect(saved()).toEqual([original]);
+  });
+  test('updates scheduled status and progress while keeping the card focused', async () => {
+    const { user, container } = setup([scheduled()]);
+    const select = screen.getByLabelText('Status for Plan the release');
+    await user.selectOptions(select, 'done');
+    expect(select).toHaveFocus();
+    expect(screen.getByText('1 / 1')).toBeInTheDocument();
+    expect(saved()[0]).toMatchObject({ status: 'done', schedule: { date: localDate(), period: 'all-day' } });
+    expect(container.querySelectorAll('.tasks-pane .task-card')).toHaveLength(0);
+  });
+  test('returns a task to its current status group with ×, including while collapsed', async () => {
+    const { user, container } = setup([scheduled({ status: 'done' })]);
+    await user.click(screen.getByRole('button', { name: 'Collapse Tasks' }));
+    await user.click(screen.getByRole('button', { name: 'Remove Plan the release from My Day' }));
+    expect(saved()[0]).toMatchObject({ schedule: null, status: 'done' });
+    expect(container.querySelectorAll('#group-done .task-card')).toHaveLength(1);
+    expect(container.querySelector('#task-groups')).not.toBeVisible();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Expand Tasks' })).toHaveFocus());
+  });
+  test('changes backlog status by dragging between categories', () => {
+    const { container } = setup([task()]);
+    dragCard(container.querySelector('.tasks-pane .task-card'), container.querySelector('[data-status="in-progress"]'));
+    expect(saved()[0]).toMatchObject({ status: 'in-progress', schedule: null });
+    expect(container.querySelectorAll('#group-in-progress .task-card')).toHaveLength(1);
+  });
+  test('deletes a scheduled task from storage and My Day', async () => {
+    const { user, container } = setup([scheduled()]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    await user.click(screen.getByRole('button', { name: 'Delete task' }));
+    expect(saved()).toEqual([]);
+    expect(container.querySelectorAll('.task-card')).toHaveLength(0);
+  });
+  test('requires confirmation to clear all tasks', async () => {
+    const original = [task(), scheduled({ id: 'two', title: 'Focus' })];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { user, container } = setup(original);
+    await user.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(saved()).toEqual(original);
+    confirm.mockReturnValue(true);
+    await user.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(saved()).toEqual([]);
+    expect(container.querySelectorAll('.task-card')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Clear all' })).toBeDisabled();
+  });
+  test('keeps folder and group collapse states when tasks update', async () => {
+    const { user, container } = setup([scheduled()]);
+    await user.click(screen.getByRole('button', { name: /Not started/ }));
+    await user.click(screen.getByRole('button', { name: 'Collapse Tasks' }));
+    await user.selectOptions(screen.getByLabelText('Status for Plan the release'), 'done');
+    expect(container.querySelector('#task-groups')).not.toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Expand Tasks' }));
+    expect(container.querySelector('#group-not-started')).not.toBeVisible();
+    expect(container.querySelector('#group-done')).not.toBeVisible();
+  });
+  test('updates from another tab and closes a stale editor', async () => {
+    const { user, container } = setup([task()]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    broadcast(JSON.stringify([scheduled({ title: 'External task' })]));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit task' })).not.toBeInTheDocument());
+    expect(container.querySelectorAll('.day-pane .task-card')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'External task' })).toBeInTheDocument();
+  });
+  test('protects invalid saved data instead of replacing it', () => {
+    localStorage.setItem(STORAGE_KEY, '{broken');
+    render(<App />);
+    expect(screen.getByRole('button', { name: 'New task', exact: true })).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Saved tasks could not be loaded');
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('{broken');
+  });
+  test('preserves tasks and shows a warning when storage writes fail', async () => {
+    const original = scheduled();
+    const { user } = setup([original]);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage full'); });
+    await user.selectOptions(screen.getByLabelText('Status for Plan the release'), 'done');
+    expect(saved()).toEqual([original]);
+    expect(screen.getByLabelText('Status for Plan the release')).toHaveValue('not-started');
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be saved');
+  });
+});

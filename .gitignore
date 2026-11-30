@@ -4,3 +4,6 @@ coverage/
 
 # Personal task imports stay out of source control.
 imports/
+
+dist/
+.vite/

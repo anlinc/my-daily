@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { localDate, readTasks, putTask, scheduleTask, deleteTask } from './model.js';
 const task = (overrides = {}) => ({ id: 'task-1', title: 'Plan the week', description: 'Make some space.', dueDate: '2026-11-30', priority: 2, status: 'not-started', schedule: null, ...overrides });
@@ -43,4 +43,13 @@ test('invalid data is rejected instead of silently discarding stored tasks', () 
 });
 test('local dates use local calendar fields rather than UTC serialization', () => {
   assert.equal(localDate(new Date(2026, 0, 2, 0, 15)), '2026-01-02');
+});
+
+test('all-day scheduling survives storage and can move to a period or be removed', () => {
+  const allDay = scheduleTask([task()], 'task-1', 'all-day', '2026-11-30');
+  assert.deepEqual(readTasks(JSON.stringify(allDay)), allDay);
+  assert.deepEqual(allDay[0].schedule, { date: '2026-11-30', period: 'all-day' });
+  const moved = scheduleTask(allDay, 'task-1', 'afternoon', '2026-11-30');
+  assert.equal(moved[0].schedule.period, 'afternoon');
+  assert.equal(scheduleTask(allDay, 'task-1', '', '2026-11-30')[0].schedule, null);
 });

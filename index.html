@@ -8,45 +8,10 @@
   <title>MY DAILY</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='12' fill='%23f5c6d5'/%3E%3Cpath d='m11 21 6 6 12-14' fill='none' stroke='%2376334f' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="preload" href="/fonts/CherryBombOne-Logo.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="/styles.css">
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/src/main.jsx"></script>
 </head>
 <body>
-  <div class="shell">
-    <header class="topbar">
-      <a class="brand" href="/" aria-label="MY DAILY home"><h1 aria-label="MY DAILY"><span class="brand-word" aria-hidden="true"><span>M</span><span>Y</span></span> <span class="brand-word" aria-hidden="true"><span>D</span><span>A</span><span>I</span><span>L</span><span>Y</span></span></h1></a>
-      <div class="header-actions"><p class="date-label" id="today-label"></p><button class="button primary" id="new-task"><span aria-hidden="true">＋</span> New task</button></div>
-    </header>
-    <main>
-      <div id="storage-warning" class="warning" role="alert" hidden></div>
-      <div class="workspace">
-        <section class="pane day-pane" aria-labelledby="day-title">
-          <header class="pane-heading"><div class="pane-title"><span class="pane-icon" data-icon="sun"></span><h2 id="day-title">My Day</h2></div><span class="count" id="day-count">0 planned</span></header>
-          <div class="progress-label"><span id="progress-label">Completed</span><span id="progress-count">0 / 0</span></div>
-          <progress id="day-progress" max="1" value="0" aria-label="Scheduled tasks completed"></progress>
-          <div id="schedule"></div>
-          <p class="day-tip"><span data-icon="drag"></span> Drag tasks here to schedule, or back to Tasks to remove.</p>
-        </section>
-        <section class="pane tasks-pane" aria-labelledby="tasks-title">
-          <header class="pane-heading"><div class="pane-title"><span class="pane-icon" data-icon="list"></span><h2 id="tasks-title">Tasks</h2></div><div class="task-heading-actions"><span class="count" id="task-count">0 tasks</span><button type="button" class="button danger clear-all" id="clear-all" disabled>Clear all</button></div></header>
-          <div id="task-groups"></div>
-          <button class="add-task" id="add-task"><span aria-hidden="true">＋</span> Add a task</button>
-        </section>
-      </div>
-    </main>
-  </div>
-  <dialog id="task-dialog" aria-labelledby="dialog-title">
-    <form id="task-form">
-      <header class="dialog-heading"><div><h2 id="dialog-title">New task</h2></div><button type="button" class="icon-button" id="close-dialog" aria-label="Close task editor">×</button></header>
-      <label>Title <span class="required">*</span><input name="title" required maxlength="200" placeholder="Task title" autocomplete="off"></label>
-      <label>Description<textarea name="description" rows="3" maxlength="5000" placeholder="Optional description"></textarea></label>
-      <div class="form-row"><label>Due date<input type="date" name="dueDate" min="0001-01-01" max="9999-12-31"></label><label>Priority<select name="priority"><option value="0">P0 · Urgent</option><option value="1">P1 · High</option><option value="2" selected>P2 · Normal</option><option value="3">P3 · Low</option></select></label></div>
-      <div class="form-row"><label>Status<select name="status"><option value="not-started">Not started</option><option value="in-progress">In progress</option><option value="done">Done</option><option value="wont-do">Won’t do</option></select></label><label>Schedule for today<select name="period"><option value="">Not scheduled</option><option value="morning">Morning</option><option value="afternoon">Afternoon</option><option value="evening">Evening</option></select></label></div>
-      <p id="form-error" role="alert" class="form-error" hidden></p>
-      <footer class="dialog-actions"><button type="button" class="button danger" id="delete-task" hidden>Delete task</button><span></span><button type="button" class="button secondary" id="cancel-dialog">Cancel</button><button type="submit" class="button primary" id="save-task">Create task</button></footer>
-    </form>
-  </dialog>
-  <div id="announcement" class="sr-only" aria-live="polite" role="status"></div>
-  <noscript><p class="warning">Please enable JavaScript to use MY DAILY.</p></noscript>
+  <div id="root"></div>
+  <noscript><p>Please enable JavaScript to use MY DAILY.</p></noscript>
 </body>
 </html>

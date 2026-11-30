@@ -5,6 +5,7 @@ export const STATUSES = [
   { id: 'wont-do', label: 'Won’t do' },
 ];
 export const PERIODS = [
+  { id: 'all-day', label: 'All day', icon: 'calendar' },
   { id: 'morning', label: 'Morning', icon: 'sunrise' },
   { id: 'afternoon', label: 'Afternoon', icon: 'sun' },
   { id: 'evening', label: 'Evening', icon: 'moon' },
