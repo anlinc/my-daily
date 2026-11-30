@@ -7,3 +7,9 @@ imports/
 
 dist/
 .vite/
+
+# Task databases and backups must remain private.
+*.sqlite*
+*.db
+*.db-*
+*.backups/

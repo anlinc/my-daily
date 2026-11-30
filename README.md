@@ -1,10 +1,12 @@
 # MY DAILY
 
-A React task planner with a pastel pink and rose palette, browser-local storage, and a Vite development server.
+A React task planner with a pastel pink and rose palette, SQLite storage on disk, and a Vite development server.
 
 ## Start
 
-Install [Node.js](https://nodejs.org/) 22.12 or newer (Node 20.19+ is also supported). Install dependencies once from this repository:
+Install [Node.js 24 LTS](https://nodejs.org/en/download) using the installer for your computer (Node 22.13+ also works). SQLite is included with Node: **no separate SQLite installation, database server, or service is required**. If you use nvm, run `nvm install` in this repository.
+
+Install dependencies once from this repository:
 
 ```sh
 npm ci
@@ -16,7 +18,7 @@ Then start the app:
 npm start
 ```
 
-Open **http://localhost:3000**. Stop the server with **Ctrl+C**. Keep the same browser profile and URL to retain existing tasks. To use another port, run `PORT=3001 npm start`.
+Open **http://localhost:3000**. Stop the server with **Ctrl+C**. Startup creates the database if needed, or opens the existing file and loads your tasks. You can switch browsers or clear browser data without losing saved tasks. To use another port, run `PORT=3001 npm start`.
 
 ## Use
 
@@ -32,7 +34,21 @@ Open **http://localhost:3000**. Stop the server with **Ctrl+C**. Keep the same b
 
 ## Storage
 
-Tasks save automatically in this browser’s `localStorage` and synchronize across tabs on the same origin. There is no backend database or cloud sync. Use the same browser profile and port to return to your tasks; another browser, profile, or port has separate storage. Clearing site data deletes saved tasks. Private browsing may discard them when closed. Browser storage errors are shown in the app.
+Tasks and schedules save automatically to **`~/.my-daily/tasks.sqlite`** on the computer running `npm start`. The app opens that same file every time it starts. It works independently of browser profiles, ports, restarts, and cleared site data. Keep the server running while using the app; a failed save is shown in the UI. Other tabs refresh within about three seconds or when focused. Conflicting edits are rejected and the latest tasks are loaded so you can retry.
+
+**Existing tasks migrate automatically:** first open the updated app in the browser profile and URL that contain your old tasks. The app merges browser tasks into SQLite, preserving tasks already in the database with the same ID. It removes the old browser entry only after the server acknowledges migration. Failed migrations leave the browser copy intact and show a message. Migration retries cannot re-import the same deleted tasks.
+
+To choose another database location (including an existing MY DAILY database):
+
+```sh
+MY_DAILY_DB=/absolute/path/to/tasks.sqlite npm start
+```
+
+Use the same `MY_DAILY_DB` setting on future starts. The app creates missing parent directories and its own tables. An unrelated SQLite file is not a source of MY DAILY tasks.
+
+The app keeps up to seven daily snapshots in `~/.my-daily/tasks.sqlite.backups/` (or `<custom-database-path>.backups/`). It takes a snapshot of nonempty data at startup and before the first change of a day. To restore: stop all app instances, copy a chosen snapshot over the database file, and restart. To make your own backup, stop the app and copy the database file. Database files and snapshots are excluded from Git.
+
+This is local persistence, not cloud sync. If the server runs in a remote workspace, the file is in that workspace. Copy backups somewhere durable before deleting the workspace; losing that computer or its disk also loses unbacked-up tasks. Keep the live database on a local disk.
 
 The server listens on your computer’s loopback interface only. All assets are local; the running app makes no external requests.
 
@@ -42,7 +58,7 @@ The server listens on your computer’s loopback interface only. All assets are 
 npm test
 ```
 
-Uses Vitest and React Testing Library to exercise task validation, React forms, Markdown previews, calendar lifecycle, drag-and-drop, sidebar controls, storage synchronization, and write failures.
+Uses Vitest and React Testing Library to exercise task validation, React forms, Markdown previews, calendar lifecycle, drag-and-drop, sidebar controls, database synchronization, migration, and write failures. Server tests also check persistence across restarts, backups, conflict handling, validation, and the HTTP API.
 
 Build and serve the production bundle:
 
@@ -51,7 +67,7 @@ npm run build
 npm run preview
 ```
 
-The preview also uses port 3000. Stop the development server before running it.
+The preview includes the same SQLite API and also uses port 3000. Stop the development server before running it.
 
 ## Font
 
@@ -71,7 +87,8 @@ The due-date field uses a locally bundled [Flatpickr](https://flatpickr.js.org/)
 
 - `src/App.jsx` coordinates the panels, editor, and task actions.
 - `src/components/` contains React components for cards, panels, the editor, calendar, and Markdown.
-- `src/hooks/` handles local storage, local dates, and drag-and-drop state.
-- `src/model.js` validates and updates task data; the existing `my-daily.tasks.v1` storage format is unchanged.
+- `src/hooks/` handles the task API, browser migration, local dates, and drag-and-drop state.
+- `server/` contains SQLite storage, backups, and the local HTTP API.
+- `src/model.js` validates and updates task data; the task format is unchanged, and legacy `my-daily.tasks.v1` browser data is migrated automatically.
 - `src/styles.css` contains the shared theme and responsive layout.
 - `public/fonts/` contains the self-hosted logo font and license.

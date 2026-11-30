@@ -33,8 +33,8 @@ export default function App() {
       return task ? putTask(current, { ...task, status }) : current;
     }, 'Task status updated.');
   }
-  function unschedule(id) {
-    if (commit(current => scheduleTask(current, id, '', today), 'Task removed from My Day.')) focusTask(id, toggleRef);
+  async function unschedule(id) {
+    if (await commit(current => scheduleTask(current, id, '', today), 'Task removed from My Day.')) focusTask(id, toggleRef);
   }
   const drag = useTaskDrag({
     readOnly,
@@ -44,9 +44,9 @@ export default function App() {
   const cardProps = { today, readOnly, drag, onEdit: task => { if (!readOnly) setEditor({ task }); }, onStatus: updateStatus, onUnschedule: unschedule };
   const planned = tasks.filter(task => task.schedule?.date === today);
   const backlog = tasks.filter(task => task.schedule?.date !== today);
-  function clearAll() {
+  async function clearAll() {
     if (readOnly || !tasks.length) return;
-    if (window.confirm(`Delete all ${tasks.length} task${tasks.length === 1 ? '' : 's'}? This will also clear My Day. This cannot be undone.`) && commit(() => [], 'All tasks cleared.')) newTaskRef.current.focus();
+    if (window.confirm(`Delete all ${tasks.length} task${tasks.length === 1 ? '' : 's'}? This will also clear My Day. This cannot be undone.`) && await commit(() => [], 'All tasks cleared.')) newTaskRef.current.focus();
   }
   function toggleGroup(status) {
     setCollapsedGroups(previous => { const next = new Set(previous); if (next.has(status)) next.delete(status); else next.add(status); return next; });

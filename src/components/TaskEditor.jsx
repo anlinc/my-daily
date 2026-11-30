@@ -12,6 +12,8 @@ export function TaskEditor({ task, today, onSave, onDelete, onClose }) {
     period: task?.schedule?.date === today ? task.schedule.period : '',
   }));
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const pending = useRef(false);
   const update = (key, value) => setDraft(previous => ({ ...previous, [key]: value }));
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -19,21 +21,28 @@ export function TaskEditor({ task, today, onSave, onDelete, onClose }) {
     titleRef.current.focus();
     return () => dialog.close();
   }, []);
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
+    if (pending.current) return;
+    pending.current = true; setSaving(true);
     try {
       const next = validateTask({
         id: task?.id || crypto.randomUUID(), title: draft.title, description: draft.description,
         dueDate: draft.dueDate, priority: Number(draft.priority), status: draft.status,
         schedule: draft.period ? { date: today, period: draft.period } : null,
       });
-      if (onSave(next)) onClose(next.id);
-      else setError('Your task could not be saved. Check browser storage access and available space, then try again.');
+      if (await onSave(next)) onClose(next.id);
+      else setError('Your task could not be saved. Check the connection to the local server, then try again.');
     } catch (failure) { setError(failure.message); }
+    finally { pending.current = false; setSaving(false); }
   }
-  function remove() {
-    if (onDelete(task.id)) onClose();
-    else setError('Your task could not be deleted. Check browser storage access and try again.');
+  async function remove() {
+    if (pending.current) return;
+    pending.current = true; setSaving(true);
+    try {
+      if (await onDelete(task.id)) onClose();
+      else setError('Your task could not be deleted. Check the connection to the local server and try again.');
+    } finally { pending.current = false; setSaving(false); }
   }
   return <dialog ref={dialogRef} id="task-dialog" aria-labelledby="dialog-title" onCancel={event => { event.preventDefault(); onClose(task?.id); }}>
     <form id="task-form" onSubmit={submit}>
@@ -50,7 +59,7 @@ export function TaskEditor({ task, today, onSave, onDelete, onClose }) {
         <label>Schedule for today<select name="period" value={draft.period} onChange={event => update('period', event.target.value)}><option value="">Not scheduled</option>{PERIODS.map(period => <option key={period.id} value={period.id}>{period.label}</option>)}</select></label>
       </div>
       <p id="form-error" role="alert" className="form-error" hidden={!error}>{error}</p>
-      <footer className="dialog-actions">{task && <button type="button" className="button danger" id="delete-task" onClick={remove}>Delete task</button>}<span /><button type="button" className="button secondary" id="cancel-dialog" onClick={() => onClose(task?.id)}>Cancel</button><button type="submit" className="button primary" id="save-task">{task ? 'Save changes' : 'Create task'}</button></footer>
+      <footer className="dialog-actions">{task && <button type="button" className="button danger" id="delete-task" disabled={saving} onClick={remove}>Delete task</button>}<span /><button type="button" className="button secondary" id="cancel-dialog" onClick={() => onClose(task?.id)}>Cancel</button><button type="submit" className="button primary" id="save-task" disabled={saving}>{task ? 'Save changes' : 'Create task'}</button></footer>
     </form>
   </dialog>;
 }
