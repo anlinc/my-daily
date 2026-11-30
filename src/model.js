@@ -10,6 +10,31 @@ export const PERIODS = [
   { id: 'afternoon', label: 'Afternoon', icon: 'sun' },
   { id: 'evening', label: 'Evening', icon: 'moon' },
 ];
+export const LINK_TYPES = [
+  { id: 'github', label: 'GitHub', placeholder: 'https://github.com/…' },
+  { id: 'confluence', label: 'Confluence', placeholder: 'https://your-team.atlassian.net/wiki/…' },
+  { id: 'codex', label: 'Codex', placeholder: 'https://… or codex://…' },
+];
+
+function validateLinks(links) {
+  if (links === undefined) return {};
+  if (!links || typeof links !== 'object' || Array.isArray(links)) throw new Error('Task links must be an object.');
+  const result = {};
+  for (const { id, label } of LINK_TYPES) {
+    const value = links[id];
+    if (value === undefined || value === '') continue;
+    if (typeof value !== 'string' || value.length > 2048) throw new Error(`${label} link must be a URL of at most 2,048 characters.`);
+    const url = value.trim();
+    if (!url) continue;
+    try {
+      const parsed = new URL(url);
+      if (!parsed.hostname || parsed.username || parsed.password || !(['https:', 'http:'].includes(parsed.protocol) || (id === 'codex' && parsed.protocol === 'codex:'))) throw new Error();
+    } catch { throw new Error(`Enter a valid ${label} link (${id === 'codex' ? 'https://, http://, or codex://' : 'https:// or http://'}).`); }
+    result[id] = url;
+  }
+  return result;
+}
+
 export const STORAGE_KEY = 'my-daily.tasks.v1';
 export function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -28,7 +53,8 @@ export function validateTask(task) {
   if (!Number.isInteger(task.priority) || task.priority < 0 || task.priority > 3) throw new Error('Choose a priority from 0 to 3.');
   if (task.dueDate !== '' && !validDate(task.dueDate)) throw new Error('Choose a valid due date.');
   if (task.schedule !== null && (!task.schedule || !validDate(task.schedule.date) || !PERIODS.some(p => p.id === task.schedule.period))) throw new Error('Choose a valid schedule.');
-  return { id: task.id, title: task.title.trim(), description: task.description, dueDate: task.dueDate, priority: task.priority, status: task.status, schedule: task.schedule ? { date: task.schedule.date, period: task.schedule.period } : null };
+  const links = validateLinks(task.links);
+  return { ...(Object.keys(links).length ? { links } : {}), id: task.id, title: task.title.trim(), description: task.description, dueDate: task.dueDate, priority: task.priority, status: task.status, schedule: task.schedule ? { date: task.schedule.date, period: task.schedule.period } : null };
 }
 export function readTasks(raw) {
   if (raw === null) return [];

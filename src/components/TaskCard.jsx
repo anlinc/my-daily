@@ -1,4 +1,4 @@
-import { STATUSES } from '../model.js';
+import { LINK_TYPES, STATUSES } from '../model.js';
 import { Icon } from './Icon.jsx';
 
 function DueDate({ task, today }) {
@@ -21,6 +21,9 @@ export function TaskCard({ task, scheduled = false, today, readOnly, drag, onEdi
       {scheduled && <button className="icon-button unschedule" data-unschedule={task.id} aria-label={`Remove ${task.title} from My Day`} title="Remove from My Day" disabled={readOnly} onClick={() => onUnschedule(task.id)}>×</button>}
     </div>
     <div className="card-bottom">
+      {LINK_TYPES.some(({ id }) => task.links?.[id]) && <span className="task-links">
+        {LINK_TYPES.filter(({ id }) => task.links?.[id]).map(({ id, label }) => <a key={id} className="task-link" href={task.links[id]} target="_blank" rel="noopener noreferrer" draggable={false} aria-label={`Open ${label} link for ${task.title}`} title={`Open ${label}`}><Icon name={id} /></a>)}
+      </span>}
       <span className={`priority p${task.priority}`}>P{task.priority}</span><DueDate task={task} today={today} />
       {scheduled && <label className="task-control"><span className="sr-only">Status for {task.title}</span>
         <select data-task-status={task.id} value={task.status} disabled={readOnly} onChange={event => onStatus(task.id, event.target.value)}>

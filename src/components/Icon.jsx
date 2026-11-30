@@ -1,4 +1,7 @@
 const paths = {
+  github: <path d="M9 19c-4.3 1.3-4.3-2.2-6-2.7m12 5v-3.5a3 3 0 0 0-.8-2.3c2.7-.3 5.5-1.3 5.5-6A4.7 4.7 0 0 0 18.4 6a4.3 4.3 0 0 0-.1-3.5s-1-.3-3.6 1.3a12.3 12.3 0 0 0-6.4 0C5.7 2.2 4.7 2.5 4.7 2.5A4.3 4.3 0 0 0 4.6 6a4.7 4.7 0 0 0-1.3 3.5c0 4.7 2.8 5.7 5.5 6A3 3 0 0 0 8 17.8v3.5" />,
+  confluence: <><path d="m4 5 4-2 3 5c2 3 4 4 8 2l2 4c-7 4-11 1-14-4Z" fill="currentColor" stroke="none" /><path d="m20 19-4 2-3-5c-2-3-4-4-8-2l-2-4c7-4 11-1 14 4Z" fill="currentColor" stroke="none" /></>,
+  codex: <><rect x="2" y="3" width="20" height="18" rx="4" /><path d="m7 8 4 4-4 4m7 0h4" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4m10-4v4M3 11h18" /></>,
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></>,

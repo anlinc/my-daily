@@ -53,3 +53,20 @@ test('all-day scheduling survives storage and can move to a period or be removed
   assert.equal(moved[0].schedule.period, 'afternoon');
   assert.equal(scheduleTask(allDay, 'task-1', '', '2026-11-30')[0].schedule, null);
 });
+
+
+test('optional service links survive updates, scheduling, and storage', () => {
+  const links = { github: 'https://github.com/anlinc/my-daily', confluence: 'https://team.atlassian.net/wiki/page', codex: 'codex://threads/example' };
+  const tasks = putTask([], task({ links }));
+  assert.deepEqual(readTasks(JSON.stringify(tasks))[0].links, links);
+  assert.deepEqual(scheduleTask(tasks, 'task-1', 'all-day', '2026-11-30')[0].links, links);
+  assert.deepEqual(putTask(tasks, { ...tasks[0], status: 'done' })[0].links, links);
+  assert.equal(putTask(tasks, { ...tasks[0], links: { github: '', confluence: '', codex: '' } })[0].links, undefined);
+  assert.equal(putTask([], task({ links: { github: '  https://github.com/anlinc/my-daily  ' } }))[0].links.github, links.github);
+});
+test('rejects unsafe link schemes, malformed links, and invalid link objects', () => {
+  for (const links of [null, [], 'https://github.com', { github: 42 }, { github: 'javascript:alert(1)' }, { confluence: 'data:text/html,hello' }, { codex: 'file:///etc/passwd' }, { github: 'codex://threads/example' }, { github: '/relative' }, { codex: 'not a url' }, { github: 'https://user:password@example.com' }, { github: 'https://github.com/' + 'a'.repeat(2048) }]) {
+    assert.throws(() => putTask([], task({ links })));
+  }
+  assert.equal(putTask([], task())[0].links, undefined);
+});

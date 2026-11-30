@@ -68,3 +68,13 @@ test('HTTP API validates writes, rejects cross-origin requests and survives a fr
     expect(store.read().tasks).toEqual([task()]);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
+
+test('service links persist after reopening an existing database', () => {
+  const { store, filename } = setup();
+  const linked = { ...task(), links: { github: 'https://github.com/anlinc/my-daily', confluence: 'https://team.atlassian.net/wiki/page', codex: 'codex://threads/example' } };
+  store.write([task()], 0);
+  store.write([linked], 1);
+  store.close(); stores.pop();
+  const reopened = openStore(filename); stores.push(reopened);
+  expect(reopened.read().tasks).toEqual([linked]);
+});

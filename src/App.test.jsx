@@ -64,6 +64,41 @@ describe('React task management', () => {
     expect(saved()).toHaveLength(1);
     expect(saved()[0].title).toBe('Book an appointment');
   });
+  test('adds, previews, edits, and removes service links in both panes', async () => {
+    const { user, container } = await setup([task()]);
+    expect(screen.queryByRole('link', { name: /Open GitHub/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    await user.type(screen.getByLabelText('GitHub link'), 'https://github.com/anlinc/my-daily');
+    await user.type(screen.getByLabelText('Confluence link'), 'https://team.atlassian.net/wiki/page');
+    await user.type(screen.getByLabelText('Codex link'), 'codex://threads/example');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    const github = screen.getByRole('link', { name: 'Open GitHub link for Plan the release' });
+    expect(github).toHaveAttribute('href', 'https://github.com/anlinc/my-daily');
+    expect(github).toHaveAttribute('target', '_blank');
+    expect(github).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByRole('link', { name: /Open Codex link/ })).toHaveAttribute('href', 'codex://threads/example');
+    dragCard(container.querySelector('.tasks-pane .task-card'), container.querySelector('[data-period="all-day"]'));
+    await waitFor(() => expect(container.querySelectorAll('.day-pane .task-links a')).toHaveLength(3));
+    await user.selectOptions(screen.getByLabelText('Status for Plan the release'), 'done');
+    expect(saved()[0].links.confluence).toBe('https://team.atlassian.net/wiki/page');
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    expect(screen.getByLabelText('Codex link')).toHaveValue('codex://threads/example');
+    await user.clear(screen.getByLabelText('GitHub link'));
+    await user.clear(screen.getByLabelText('Confluence link'));
+    await user.clear(screen.getByLabelText('Codex link'));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(container.querySelector('.task-links')).toBeNull();
+    expect(saved()[0].links).toBeUndefined();
+  });
+  test('rejects an unsafe URL without closing the editor or changing the task', async () => {
+    const { user } = await setup([task()]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    await user.type(screen.getByLabelText('GitHub link'), 'javascript:alert(1)');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(screen.getByRole('dialog', { name: 'Edit task' })).toBeInTheDocument();
+    expect(screen.getByText(/Enter a valid GitHub link/)).toBeInTheDocument();
+    expect(saved()[0].links).toBeUndefined();
+  });
   test('cancels edits without persisting the draft', async () => {
     const original = task();
     const { user } = await setup([original]);

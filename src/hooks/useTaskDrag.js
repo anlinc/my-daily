@@ -6,7 +6,7 @@ export function useTaskDrag({ readOnly, onSchedule, onStatus }) {
   const [activeZone, setActiveZone] = useState(null);
   function end() { current.current = null; setDragging(null); setActiveZone(null); }
   function start(event, task, fromDay) {
-    if (readOnly || event.target.closest('select')) { event.preventDefault(); return; }
+    if (readOnly || event.target.closest('select, a')) { event.preventDefault(); return; }
     const drag = { id: task.id, fromDay };
     current.current = drag;
     setDragging(drag);
