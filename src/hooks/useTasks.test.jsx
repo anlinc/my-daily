@@ -10,7 +10,7 @@ test('migrates existing browser tasks only after SQLite acknowledges them', asyn
   const fetch = vi.fn(async (url, options) => {
     if (url === '/api/migrate') {
       expect(localStorage.getItem(STORAGE_KEY)).not.toBeNull();
-      expect(JSON.parse(options.body)).toEqual({ tasks: [task] });
+      expect(JSON.parse(options.body)).toMatchObject({ tasks: [task] });
       return reply({ tasks: [task], revision: 1 });
     }
     return reply({ tasks: [], revision: 0 });
@@ -67,4 +67,21 @@ test('validation errors during a drop preserve tasks and show a warning without 
   expect(result.current.warning).toContain('at most 20 tags');
   expect(result.current.readOnly).toBe(false);
   expect(fetch.mock.calls.length).toBe(before);
+});
+
+test('sends the device date and timezone for rollover and refreshes on a new day', async () => {
+  let data = { tasks: [{ ...task, schedule: { date: '2026-11-30', period: 'morning' } }], revision: 1 };
+  const fetch = vi.fn(async (url, options) => {
+    expect(url).toBe('/api/day/rollover');
+    const body = JSON.parse(options.body);
+    expect(typeof body.timeZone).toBe('string');
+    if (body.date === '2026-12-01') data = { tasks: [{ ...task, schedule: null }], revision: 2 };
+    return reply(data);
+  });
+  vi.stubGlobal('fetch', fetch);
+  const { result, rerender } = renderHook(({ day }) => useTasks(day), { initialProps: { day: '2026-11-30' } });
+  await waitFor(() => expect(result.current.readOnly).toBe(false));
+  expect(result.current.tasks[0].schedule.period).toBe('morning');
+  rerender({ day: '2026-12-01' });
+  await waitFor(() => expect(result.current.tasks[0].schedule).toBeNull());
 });

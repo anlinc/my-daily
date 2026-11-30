@@ -66,6 +66,13 @@ test('HTTP API validates writes, rejects cross-origin requests and survives a fr
     expect((await write({ tasks: [], revision: 1 }, { Origin: 'https://example.com' })).status).toBe(403);
     expect((await write({ tasks: 'bad', revision: 1 })).status).toBe(400);
     expect(store.read().tasks).toEqual([task()]);
+    const rollover = await fetch(`${base}/api/day/rollover`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: '2026-12-01', timeZone: 'America/New_York' }) });
+    expect(rollover.status).toBe(200);
+    expect((await rollover.json()).tasks[0].schedule).toBeNull();
+    expect(await (await fetch(`${base}/api/days/2026-11-30`)).json()).toEqual({ tasks: [task()] });
+    const imported = await fetch(`${base}/api/day/import`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: '2026-12-01' }) });
+    expect((await imported.json()).imported).toBe(1);
+    expect((await fetch(`${base}/api/days/invalid`)).status).toBe(400);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
 
@@ -86,4 +93,67 @@ test('tags persist in SQLite and old tasks can be tagged without a schema migrat
   store.write([tagged], 1); store.close(); stores.pop();
   const reopened = openStore(filename); stores.push(reopened);
   expect(reopened.read().tasks).toEqual([tagged]);
+});
+
+test('midnight archives the whole board once, clears past schedules, and survives restarts', () => {
+  const { store, filename } = setup();
+  const items = ['not-started', 'in-progress', 'done', 'wont-do'].map((status, i) => ({ ...task(String(i)), status, schedule: { date: '2026-11-30', period: ['morning', 'afternoon', 'evening', 'all-day'][i] } }));
+  const future = { ...task('future'), schedule: { date: '2026-12-05', period: 'morning' } };
+  store.write([...items, future], 0);
+  const rolled = store.rollover('2026-12-01', 'America/New_York');
+  expect(store.history('2026-11-30')).toEqual(items);
+  expect(rolled.tasks.slice(0, 4).every(task => task.schedule === null)).toBe(true);
+  expect(rolled.tasks[4]).toEqual(future);
+  expect(store.rollover('2026-12-01').revision).toBe(rolled.revision);
+  store.write(rolled.tasks.map(task => ({ ...task, title: 'Changed later' })), rolled.revision);
+  expect(store.history('2026-11-30')).toEqual(items);
+  store.close(); stores.pop();
+  const reopened = openStore(filename); stores.push(reopened);
+  expect(reopened.timeZone()).toBe('America/New_York');
+  expect(reopened.history('2026-11-30')).toEqual(items);
+});
+test('imports yesterday’s unfinished tasks with current details and original periods, without duplicates', () => {
+  const { store } = setup();
+  const items = ['not-started', 'in-progress', 'done', 'wont-do'].map((status, i) => ({ ...task(String(i)), status, schedule: { date: '2026-11-30', period: ['morning', 'all-day', 'afternoon', 'evening'][i] } }));
+  store.write(items, 0); store.rollover('2026-12-01');
+  const edited = store.read(); edited.tasks[0].title = 'Current title';
+  store.write(edited.tasks, edited.revision);
+  const imported = store.importYesterday('2026-12-01');
+  expect(imported.imported).toBe(2);
+  expect(imported.tasks[0]).toMatchObject({ title: 'Current title', schedule: { date: '2026-12-01', period: 'morning' } });
+  expect(imported.tasks[1].schedule).toEqual({ date: '2026-12-01', period: 'all-day' });
+  expect(imported.tasks[2].schedule).toBeNull(); expect(imported.tasks[3].schedule).toBeNull();
+  expect(store.importYesterday('2026-12-01')).toMatchObject({ imported: 0, revision: imported.revision });
+});
+test('import skips deleted, newly completed, already planned, and future-scheduled tasks', () => {
+  const { store } = setup();
+  const items = Array.from({ length: 5 }, (_, i) => ({ ...task(String(i)), status: 'not-started' }));
+  store.write(items, 0); store.rollover('2026-12-01');
+  const current = store.read();
+  const changed = current.tasks.filter(task => task.id !== '0').map(task => task.id === '1' ? { ...task, status: 'done' } : task.id === '2' ? { ...task, schedule: { date: '2026-12-01', period: 'evening' } } : task.id === '3' ? { ...task, schedule: { date: '2026-12-02', period: 'morning' } } : task);
+  store.write(changed, current.revision);
+  expect(store.importYesterday('2026-12-01').imported).toBe(1);
+  expect(store.read().tasks.find(task => task.id === '2').schedule.period).toBe('evening');
+  expect(store.read().tasks.find(task => task.id === '3').schedule.date).toBe('2026-12-02');
+});
+test('catch-up archives older dates but only imports the immediately previous day', () => {
+  const { store } = setup(); store.write([task()], 0);
+  store.rollover('2026-12-03');
+  expect(store.history('2026-11-30')).toEqual([task()]);
+  expect(store.history('2026-12-02')).toEqual([]);
+  expect(store.importYesterday('2026-12-03').imported).toBe(0);
+});
+test('rollover and stale writes cannot overwrite the archive or restore an old schedule', () => {
+  const { store } = setup(); store.write([task()], 0);
+  expect(() => store.write([{ ...task(), title: 'Stale edit' }], 1, '2026-12-01')).toThrow('another tab');
+  expect(store.history('2026-11-30')).toEqual([task()]);
+  expect(store.read().tasks[0].schedule).toBeNull();
+});
+test('legacy migration preserves missing archived tasks even after an empty day was recorded', () => {
+  const { store } = setup(); store.rollover('2026-12-01');
+  store.migrate([task()], '2026-12-01');
+  expect(store.history('2026-11-30')).toEqual([task()]);
+  expect(store.read().tasks[0].schedule).toBeNull();
+  store.migrate([task()], '2026-12-01');
+  expect(store.history('2026-11-30')).toHaveLength(1);
 });

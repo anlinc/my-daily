@@ -4,11 +4,13 @@ import { resolve, sep, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from './database.js';
 import { taskApi } from './api.js';
+import { startDayClock } from './day-clock.js';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.woff2': 'font/woff2' };
 const store = openStore();
 const api = taskApi(store);
+const stopDayClock = startDayClock(store);
 const instance = process.env.MY_DAILY_INSTANCE || '';
 const server = createServer((req, res) => {
   if (req.url === '/api/health' && req.method === 'GET') {
@@ -30,7 +32,7 @@ const server = createServer((req, res) => {
     } catch (error) { res.statusCode = error instanceof URIError ? 400 : 404; res.end(); }
   }).catch(error => { console.error(error); if (!res.headersSent) res.writeHead(500); res.end(); });
 });
-server.on('error', error => { console.error(`Could not start MY DAILY: ${error.message}`); store.close(); process.exitCode = 1; });
+server.on('error', error => { console.error(`Could not start MY DAILY: ${error.message}`); stopDayClock(); store.close(); process.exitCode = 1; });
 server.listen(Number(process.env.PORT || 3000), '127.0.0.1', () => {
   console.log(`MY DAILY is ready at http://localhost:${server.address().port}`);
   console.log(`Task database: ${store.filename}`);
@@ -38,6 +40,7 @@ server.listen(Number(process.env.PORT || 3000), '127.0.0.1', () => {
 let stopping = false;
 function stop() {
   if (stopping) return; stopping = true;
+  stopDayClock();
   server.close(() => { store.close(); process.exit(0); });
   server.closeIdleConnections();
   setTimeout(() => process.exit(1), 10000).unref();

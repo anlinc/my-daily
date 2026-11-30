@@ -49,6 +49,23 @@ describe('React task management', () => {
     expect(screen.getByText('1 planned')).toBeInTheDocument();
     expect(saved()).toEqual(items);
   });
+  test('Import yesterday updates My Day and reports how many unfinished tasks were loaded', async () => {
+    const { user, container } = await setup([task()]);
+    const previousFetch = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, options) => {
+      if (url !== '/api/day/import') return previousFetch(url, options);
+      expect(JSON.parse(options.body).date).toBe(localDate());
+      const imported = database[0].schedule ? 0 : 1;
+      if (imported) { database = [scheduled()]; revision++; }
+      return { ok: true, json: async () => ({ tasks: database, revision, imported }) };
+    });
+    await user.click(screen.getByRole('button', { name: 'Import yesterday' }));
+    expect(container.querySelectorAll('.day-pane .task-card')).toHaveLength(1);
+    expect(container.querySelector('.day-import-message')).toHaveTextContent('1 unfinished task imported');
+    await user.click(screen.getByRole('button', { name: 'Import yesterday' }));
+    expect(container.querySelectorAll('.day-pane .task-card')).toHaveLength(1);
+    expect(container.querySelector('.day-import-message')).toHaveTextContent('No unfinished tasks');
+  });
   test('creates and edits a task through the real React form', async () => {
     const { user } = await setup();
     await user.click(screen.getByRole('button', { name: 'New task', exact: true }));

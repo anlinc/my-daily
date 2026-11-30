@@ -9,8 +9,8 @@ import { TasksPane } from './components/TasksPane.jsx';
 import { TaskEditor } from './components/TaskEditor.jsx';
 
 export default function App() {
-  const { tasks, readOnly, warning, commit, announcement } = useTasks();
   const today = useToday();
+  const { tasks, readOnly, warning, commit, announcement, importYesterday, dayMessage } = useTasks(today);
   const [collapsed, setCollapsed] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState(() => new Set());
   const [editor, setEditor] = useState(null);
@@ -61,7 +61,7 @@ export default function App() {
       <main>
         <div id="storage-warning" className="warning" role="alert" hidden={!warning}>{warning}</div>
         <div className={`workspace${collapsed ? ' tasks-collapsed' : ''}`} id="workspace">
-          <MyDay tasks={planned} cardProps={cardProps} />
+          <MyDay tasks={planned} cardProps={cardProps} onImportYesterday={importYesterday} importMessage={dayMessage} />
           <TasksPane tasks={backlog} allTaskCount={tasks.length} cardProps={cardProps} collapsed={collapsed} onToggle={() => setCollapsed(value => !value)} collapsedGroups={collapsedGroups} onToggleGroup={toggleGroup} onClear={clearAll} toggleRef={toggleRef} />
         </div>
       </main>

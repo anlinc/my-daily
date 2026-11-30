@@ -3,17 +3,20 @@ import { mkdirSync, existsSync, readdirSync, unlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { readTasks } from '../src/model.js';
+import { readTasks, validDate, previousDay } from '../src/model.js';
 
 export function openStore(filename = process.env.MY_DAILY_DB || join(homedir(), '.my-daily', 'tasks.sqlite')) {
   filename = resolve(filename);
   mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(filename);
+  const zoneListeners = new Set();
   db.exec(`PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;
     CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, data TEXT NOT NULL, position INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS metadata (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL);
     INSERT OR IGNORE INTO metadata VALUES(1,0);
-    CREATE TABLE IF NOT EXISTS migrations (hash TEXT PRIMARY KEY);`);
+    CREATE TABLE IF NOT EXISTS migrations (hash TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS day_history (day TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
   function read() {
     return { tasks: db.prepare('SELECT data FROM tasks ORDER BY position').all().map(row => JSON.parse(row.data)), revision: db.prepare('SELECT revision FROM metadata WHERE id=1').get().revision };
   }
@@ -28,6 +31,36 @@ export function openStore(filename = process.env.MY_DAILY_DB || join(homedir(), 
     tasks.forEach((task, index) => insert.run(task.id, JSON.stringify(task), index));
     db.exec('UPDATE metadata SET revision=revision+1 WHERE id=1');
   }
+  function archivePast(day) {
+    const current = read().tasks;
+    const dates = new Set(current.filter(task => task.schedule?.date < day).map(task => task.schedule.date));
+    // Record an empty yesterday as well; importing never falls back to an older day.
+    dates.add(previousDay(day));
+    const archive = db.prepare('INSERT OR REPLACE INTO day_history(day,data) VALUES(?,?)');
+    for (const date of dates) {
+      const previous = history(date);
+      const ids = new Set(previous.map(task => task.id));
+      const added = current.filter(task => task.schedule?.date === date && !ids.has(task.id));
+      // Never rewrite a captured task. Late browser migrations may add missing IDs.
+      if (added.length || !db.prepare('SELECT day FROM day_history WHERE day=?').get(date)) archive.run(date, JSON.stringify([...previous, ...added]));
+    }
+    const cleared = current.map(task => task.schedule?.date < day ? { ...task, schedule: null } : task);
+    if (cleared.some((task, index) => task !== current[index])) replace(cleared);
+  }
+  function checkDay(day) { if (!validDate(day)) throw new Error('Choose a valid date.'); }
+  function registerZone(zone) {
+    if (zone === undefined) return;
+    if (typeof zone !== 'string' || zone.length > 100) throw new Error('Choose a valid timezone.');
+    try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); }
+    catch { throw new Error('Choose a valid timezone.'); }
+    if (timeZone() !== zone) db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('timeZone', zone);
+  }
+  function timeZone() { return db.prepare('SELECT value FROM settings WHERE key=?').get('timeZone')?.value || null; }
+  function history(day) {
+    checkDay(day);
+    const row = db.prepare('SELECT data FROM day_history WHERE day=?').get(day);
+    return row ? readTasks(row.data) : [];
+  }
   function backup() {
     if (!read().tasks.length) return;
     const folder = `${filename}.backups`;
@@ -39,17 +72,45 @@ export function openStore(filename = process.env.MY_DAILY_DB || join(homedir(), 
   }
   try { backup(); } catch (error) { db.close(); throw error; }
   return {
-    filename, read, close: () => db.close(),
-    write(input, revision) {
+    filename, read, timeZone, history, close: () => db.close(),
+    onTimeZoneChange(listener) { zoneListeners.add(listener); return () => zoneListeners.delete(listener); },
+    rollover(day, zone) {
+      checkDay(day);
+      // The backup must include the board before its schedule is cleared.
+      if (read().tasks.some(task => task.schedule?.date < day)) backup();
+      const previousZone = timeZone();
+      transaction(() => { registerZone(zone); archivePast(day); });
+      if (timeZone() !== previousZone) for (const listener of zoneListeners) listener();
+      return read();
+    },
+    importYesterday(day) {
+      checkDay(day); backup();
+      return transaction(() => {
+        archivePast(day);
+        const snapshots = new Map(history(previousDay(day)).filter(task => ['not-started', 'in-progress'].includes(task.status)).map(task => [task.id, task]));
+        let imported = 0;
+        const tasks = read().tasks.map(task => {
+          const snapshot = snapshots.get(task.id);
+          if (!snapshot || !['not-started', 'in-progress'].includes(task.status) || (task.schedule && task.schedule.date >= day)) return task;
+          imported++;
+          return { ...task, schedule: { date: day, period: snapshot.schedule.period } };
+        });
+        if (imported) replace(tasks);
+        return { ...read(), imported };
+      });
+    },
+    write(input, revision, day) {
       const tasks = readTasks(JSON.stringify(input));
+      if (day !== undefined) { checkDay(day); this.rollover(day); }
       // Back up before the first change of each day, including deletions.
       backup();
       return transaction(() => {
         if (revision !== read().revision) throw Object.assign(new Error('Tasks changed in another tab. Reloaded the latest tasks; please try again.'), { status: 409 });
+        if (day && tasks.some(task => task.schedule?.date < day)) throw new Error('This schedule belongs to a past day. Reload the latest board before editing.');
         replace(tasks); return read();
       });
     },
-    migrate(input) {
+    migrate(input, day) {
       const tasks = readTasks(JSON.stringify(input));
       const hash = createHash('sha256').update(JSON.stringify(tasks)).digest('hex');
       backup();
@@ -60,6 +121,7 @@ export function openStore(filename = process.env.MY_DAILY_DB || join(homedir(), 
           replace([...current, ...tasks.filter(task => !ids.has(task.id))]);
           db.prepare('INSERT INTO migrations VALUES(?)').run(hash);
         }
+        if (day !== undefined) { checkDay(day); archivePast(day); }
         return read();
       });
     },
