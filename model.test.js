@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { localDate, readTasks, putTask, scheduleTask, deleteTask } from './model.js';
+const task = (overrides = {}) => ({ id: 'task-1', title: 'Plan the week', description: 'Make some space.', dueDate: '2026-11-30', priority: 2, status: 'not-started', schedule: null, ...overrides });
+
+test('create, update status, and round-trip through storage without duplicates', () => {
+  let tasks = putTask([], task({ title: '  Plan the week  ' }));
+  assert.equal(tasks[0].title, 'Plan the week');
+  tasks = putTask(tasks, { ...tasks[0], status: 'in-progress', priority: 0 });
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].status, 'in-progress');
+  assert.deepEqual(readTasks(JSON.stringify(tasks)), tasks);
+  assert.deepEqual(readTasks(null), []);
+});
+test('schedule and move one task without duplicating it or changing its status', () => {
+  const original = [task()];
+  const scheduled = scheduleTask(original, 'task-1', 'morning', '2026-11-30');
+  const moved = scheduleTask(scheduled, 'task-1', 'evening', '2026-11-30');
+  assert.deepEqual(moved[0].schedule, { date: '2026-11-30', period: 'evening' });
+  assert.equal(moved.length, 1);
+  assert.equal(moved[0].status, 'not-started');
+  assert.equal(original[0].schedule, null);
+  assert.equal(scheduleTask(moved, 'task-1', '', '2026-11-30')[0].schedule, null);
+});
+test('schedules are date-specific, and deletion removes the scheduled task', () => {
+  const tasks = scheduleTask([task(), task({ id: 'task-2' })], 'task-1', 'afternoon', '2026-11-30');
+  assert.equal(tasks.filter(t => t.schedule?.date === '2026-12-01').length, 0);
+  assert.deepEqual(deleteTask(tasks, 'task-1'), [task({ id: 'task-2' })]);
+  assert.deepEqual(scheduleTask(tasks, 'unknown', 'morning', '2026-11-30'), tasks);
+});
+test('all four statuses and priorities are supported', () => {
+  for (const status of ['not-started', 'in-progress', 'done', 'wont-do']) {
+    for (const priority of [0, 1, 2, 3]) assert.equal(putTask([], task({ status, priority }))[0].status, status);
+  }
+});
+test('invalid data is rejected instead of silently discarding stored tasks', () => {
+  for (const changes of [{ title: ' ' }, { priority: -1 }, { priority: 4 }, { priority: 1.5 }, { status: 'unknown' }, { dueDate: '2026-02-30' }, { dueDate: 'wrong' }, { description: null }, { schedule: { date: '2026-11-30', period: 'night' } }, { schedule: { date: 'no', period: 'morning' } }]) {
+    assert.throws(() => putTask([], task(changes)));
+  }
+  for (const raw of ['{broken', '{}', '[null]', JSON.stringify([task(), task()])]) assert.throws(() => readTasks(raw));
+  assert.equal(putTask([], task({ dueDate: '' }))[0].dueDate, '');
+  assert.equal(putTask([], task({ dueDate: '2028-02-29' }))[0].dueDate, '2028-02-29');
+});
+test('local dates use local calendar fields rather than UTC serialization', () => {
+  assert.equal(localDate(new Date(2026, 0, 2, 0, 15)), '2026-01-02');
+});

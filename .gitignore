@@ -1,0 +1,6 @@
+node_modules/
+.DS_Store
+coverage/
+
+# Personal task imports stay out of source control.
+imports/
