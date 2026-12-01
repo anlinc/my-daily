@@ -18,24 +18,44 @@ export const LINK_TYPES = [
   { id: 'github', label: 'GitHub', placeholder: 'https://github.com/…' },
   { id: 'confluence', label: 'Confluence', placeholder: 'https://your-team.atlassian.net/wiki/…' },
   { id: 'codex', label: 'Codex', placeholder: 'https://… or codex://…' },
+  { id: 'slack', label: 'Slack', placeholder: 'https://your-team.slack.com/archives/…' },
   { id: 'other', label: 'Other', placeholder: 'https://…' },
 ];
 
+export function validateLink(link) {
+  if (!link || typeof link !== 'object' || Array.isArray(link)) throw new Error('Invalid task link.');
+  const category = LINK_TYPES.find(({ id }) => id === link.type);
+  if (!category) throw new Error('Choose a valid link category.');
+  if (typeof link.label !== 'string' || link.label.trim().length > 80) throw new Error('Link labels must be at most 80 characters.');
+  if (typeof link.url !== 'string' || link.url.length > 2048) throw new Error(`${category.label} link must be a URL of at most 2,048 characters.`);
+  const url = link.url.trim();
+  const schemes = ['https:', 'http:', ...(link.type === 'codex' ? ['codex:'] : link.type === 'slack' ? ['slack:'] : [])];
+  try {
+    const parsed = new URL(url);
+    if (!parsed.hostname || parsed.username || parsed.password || !schemes.includes(parsed.protocol)) throw new Error();
+  } catch { throw new Error(`Enter a valid ${category.label} link (${schemes.map(scheme => `${scheme}//`).join(', ')}).`); }
+  return { type: link.type, label: link.label.trim() || category.label, url };
+}
+
+// Older databases store one URL per category. Read those without changing saved tasks.
+export function linkEntries(links) {
+  if (Array.isArray(links)) return links;
+  return LINK_TYPES.filter(({ id }) => links?.[id]).map(({ id, label }) => ({ type: id, label, url: links[id] }));
+}
+
 function validateLinks(links) {
   if (links === undefined) return {};
-  if (!links || typeof links !== 'object' || Array.isArray(links)) throw new Error('Task links must be an object.');
+  if (!links || typeof links !== 'object') throw new Error('Task links must be a list.');
+  if (Array.isArray(links)) {
+    if (links.length > 20) throw new Error('Use at most 20 links per task.');
+    return links.map(validateLink);
+  }
   const result = {};
   for (const { id, label } of LINK_TYPES) {
     const value = links[id];
     if (value === undefined || value === '') continue;
-    if (typeof value !== 'string' || value.length > 2048) throw new Error(`${label} link must be a URL of at most 2,048 characters.`);
-    const url = value.trim();
-    if (!url) continue;
-    try {
-      const parsed = new URL(url);
-      if (!parsed.hostname || parsed.username || parsed.password || !(['https:', 'http:'].includes(parsed.protocol) || (id === 'codex' && parsed.protocol === 'codex:'))) throw new Error();
-    } catch { throw new Error(`Enter a valid ${label} link (${id === 'codex' ? 'https://, http://, or codex://' : 'https:// or http://'}).`); }
-    result[id] = url;
+    if (typeof value === 'string' && !value.trim()) continue;
+    result[id] = validateLink({ type: id, label, url: value }).url;
   }
   return result;
 }

@@ -258,3 +258,17 @@ test('upgrade gives existing terminal tasks a full retention period instead of g
   vi.setSystemTime(new Date('2026-12-09T00:00:00Z'));
   expect(upgraded.rollover('2026-12-09').tasks).toEqual([]);
 });
+
+
+test('labeled links and repeated Slack categories survive SQLite restarts', () => {
+  const { store, filename } = setup();
+  const linked = { ...task(), links: [
+    { type: 'slack', label: 'Discussion', url: 'https://team.slack.com/archives/C1/p123' },
+    { type: 'slack', label: 'Channel', url: 'slack://channel?team=T1&id=C1' },
+    { type: 'github', label: 'Pull request', url: 'https://github.com/anlinc/my-daily/pull/1' },
+  ] };
+  store.write([linked], 0);
+  store.close(); stores.pop();
+  const reopened = openStore(filename); stores.push(reopened);
+  expect(reopened.read().tasks).toEqual([linked]);
+});

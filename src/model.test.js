@@ -65,7 +65,7 @@ test('optional service links survive updates, scheduling, and storage', () => {
   assert.equal(putTask([], task({ links: { github: '  https://github.com/anlinc/my-daily  ' } }))[0].links.github, links.github);
 });
 test('rejects unsafe link schemes, malformed links, and invalid link objects', () => {
-  for (const links of [null, [], 'https://github.com', { github: 42 }, { github: 'javascript:alert(1)' }, { confluence: 'data:text/html,hello' }, { codex: 'file:///etc/passwd' }, { github: 'codex://threads/example' }, { github: '/relative' }, { codex: 'not a url' }, { github: 'https://user:password@example.com' }, { github: 'https://github.com/' + 'a'.repeat(2048) }]) {
+  for (const links of [null, 'https://github.com', { github: 42 }, { github: 'javascript:alert(1)' }, { confluence: 'data:text/html,hello' }, { codex: 'file:///etc/passwd' }, { github: 'codex://threads/example' }, { github: '/relative' }, { codex: 'not a url' }, { github: 'https://user:password@example.com' }, { github: 'https://github.com/' + 'a'.repeat(2048) }]) {
     assert.throws(() => putTask([], task({ links })));
   }
   assert.equal(putTask([], task())[0].links, undefined);
@@ -105,4 +105,25 @@ test('Other links accept web URLs and reject unsafe or app-specific schemes', ()
   const linked = putTask([], task({ status: 'blocked', links: { other: ' https://example.com/notes ' } }));
   assert.equal(readTasks(JSON.stringify(linked))[0].links.other, 'https://example.com/notes');
   for (const other of ['javascript:alert(1)', 'data:text/html,test', 'codex://threads/example', '/relative']) assert.throws(() => putTask([], task({ links: { other } })));
+});
+
+
+test('labeled links support repeated categories, Slack URLs and storage round trips', () => {
+  const links = [
+    { type: 'slack', label: ' Discussion ', url: ' https://team.slack.com/archives/C123/p456 ' },
+    { type: 'slack', label: 'Channel', url: 'slack://channel?team=T1&id=C1' },
+    { type: 'codex', label: '', url: 'codex://threads/session' },
+  ];
+  const saved = putTask([], task({ links }));
+  assert.deepEqual(saved[0].links, [{ type: 'slack', label: 'Discussion', url: 'https://team.slack.com/archives/C123/p456' }, links[1], { ...links[2], label: 'Codex' }]);
+  assert.deepEqual(readTasks(JSON.stringify(saved)), saved);
+  assert.deepEqual(scheduleTask(saved, 'task-1', 'morning', '2026-11-30')[0].links, saved[0].links);
+  assert.equal(putTask(saved, { ...saved[0], links: [] })[0].links, undefined);
+});
+test('rejects malformed labeled links and unsafe schemes', () => {
+  const valid = { type: 'slack', label: 'Chat', url: 'https://team.slack.com/' };
+  for (const link of [null, 'bad', { ...valid, type: 'unknown' }, { ...valid, label: 42 }, { ...valid, label: 'x'.repeat(81) }, { ...valid, url: 'javascript:alert(1)' }, { ...valid, url: 'codex://threads/one' }, { ...valid, type: 'other', url: 'slack://channel' }, { ...valid, url: 'https://user:password@example.com' }]) {
+    assert.throws(() => putTask([], task({ links: [link] })));
+  }
+  assert.throws(() => putTask([], task({ links: Array(21).fill(valid) })));
 });

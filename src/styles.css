@@ -409,3 +409,15 @@ select option { background-color: var(--value-bg); color: var(--value-text); }
 select:is([name="status"], [data-task-status]):has(option[value="blocked"]:checked),
 select:is([name="status"], [data-task-status]) option[value="blocked"] { --value-bg: var(--color-danger-bg); --value-text: var(--color-danger-ink); --value-border: var(--color-danger-border); }
 .status-group.blocked { --status-ink: var(--color-danger-ink); --status-bg: var(--color-danger-surface); --status-border: var(--color-danger-border); }
+
+.task-link-fields { margin-bottom: 18px; }
+.editor-link-list { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 8px; }
+.editor-link-list li { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border: 1px solid var(--mantle); border-radius: 8px; }
+.editor-link-list a { display: inline-flex; align-items: center; gap: 8px; flex: 1; min-width: 0; color: var(--text); text-decoration: none; }
+.editor-link-list a:hover { color: var(--accent-ink); }
+.editor-link-list a span { overflow-wrap: anywhere; min-width: 0; }
+.editor-link-list svg { width: 17px; height: 17px; flex-shrink: 0; }
+.editor-link-list .button { padding: 5px 9px; font-size: 12px; }
+.link-composer { padding: 14px; border: 1px solid var(--surface); border-radius: 10px; background: var(--base); }
+.link-composer .form-row { gap: 12px; }
+.link-composer-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }

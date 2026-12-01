@@ -2,6 +2,7 @@ const paths = {
   tag: <><path d="M20 13 12 21 3 12V3h9l8 8a1.4 1.4 0 0 1 0 2Z" /><circle cx="7.5" cy="7.5" r="1" /></>,
   github: <path d="M9 19c-4.3 1.3-4.3-2.2-6-2.7m12 5v-3.5a3 3 0 0 0-.8-2.3c2.7-.3 5.5-1.3 5.5-6A4.7 4.7 0 0 0 18.4 6a4.3 4.3 0 0 0-.1-3.5s-1-.3-3.6 1.3a12.3 12.3 0 0 0-6.4 0C5.7 2.2 4.7 2.5 4.7 2.5A4.3 4.3 0 0 0 4.6 6a4.7 4.7 0 0 0-1.3 3.5c0 4.7 2.8 5.7 5.5 6A3 3 0 0 0 8 17.8v3.5" />,
   confluence: <><path d="m4 5 4-2 3 5c2 3 4 4 8 2l2 4c-7 4-11 1-14-4Z" /><path d="m20 19-4 2-3-5c-2-3-4-4-8-2l-2-4c7-4 11-1 14 4Z" /></>,
+  slack: <><rect x="7" y="1" width="4" height="10" rx="2" /><circle cx="3" cy="9" r="2" /><rect x="13" y="7" width="10" height="4" rx="2" /><circle cx="15" cy="3" r="2" /><rect x="13" y="13" width="4" height="10" rx="2" /><circle cx="21" cy="15" r="2" /><rect x="1" y="13" width="10" height="4" rx="2" /><circle cx="9" cy="21" r="2" /></>,
   other: <><path d="m10 13 4-4M8 16l-1 1a4.2 4.2 0 0 1-6-6l4-4a4.2 4.2 0 0 1 6 0M16 8l1-1a4.2 4.2 0 0 1 6 6l-4 4a4.2 4.2 0 0 1-6 0" transform="translate(1 0) scale(.92)" /></>,
   // Outline adaptation of the Codex brand mark from Lobe Icons (MIT); see /licenses/lobe-icons.txt.
   // https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/codex.svg

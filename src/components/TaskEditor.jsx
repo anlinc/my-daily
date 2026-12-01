@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { LINK_TYPES, PERIODS, STATUSES, normalizeTags, validateTask } from '../model.js';
+import { linkEntries, PERIODS, STATUSES, normalizeTags, validateTask } from '../model.js';
 import { DatePicker } from './DatePicker.jsx';
 import { MarkdownEditor } from './MarkdownEditor.jsx';
+import { TaskLinksEditor } from './TaskLinksEditor.jsx';
 import { useAutosave } from '../hooks/useAutosave.js';
 
 export function TaskEditor({ task, today, onSave, onDelete, onClose, availableTags = [] }) {
@@ -17,7 +18,7 @@ export function TaskEditor({ task, today, onSave, onDelete, onClose, availableTa
     title: task?.title || '', description: task?.description || '', dueDate: task?.dueDate || '',
     tags: task?.tags || [],
     priority: task?.priority ?? 2, status: task?.status || 'not-started',
-    links: Object.fromEntries(LINK_TYPES.map(({ id }) => [id, task?.links?.[id] || ''])),
+    links: task?.links || [],
     periodTouched: false,
     period: task?.schedule?.date === today ? task.schedule.period : '',
   }));
@@ -107,10 +108,7 @@ export function TaskEditor({ task, today, onSave, onDelete, onClose, availableTa
         <label>Status<select name="status" value={draft.status} onChange={event => update('status', event.target.value)}>{STATUSES.map(status => <option key={status.id} value={status.id}>{status.label}</option>)}</select></label>
         <label>Schedule for today<select name="period" value={draft.period} onChange={event => update('period', event.target.value)}><option value="">Not scheduled</option>{PERIODS.map(period => <option key={period.id} value={period.id}>{period.label}</option>)}</select></label>
       </div>
-      <fieldset className="task-link-fields">
-        <legend>Links</legend>
-        {LINK_TYPES.map(({ id, label, placeholder }) => <label key={id}>{label} link<input type="url" name={`${id}Link`} placeholder={placeholder} maxLength={2048} autoComplete="off" value={draft.links[id]} onChange={event => update('links', { ...draft.links, [id]: event.target.value })} /></label>)}
-      </fieldset>
+      <TaskLinksEditor links={linkEntries(draft.links)} onChange={links => update('links', links)} />
       <p id="form-error" role="alert" className="form-error" hidden={!(error || autosave.error)}>{error || autosave.error}</p>
       <footer className="dialog-actions">
         {task && <button type="button" className="button danger" id="delete-task" onClick={remove}>Delete task</button>}

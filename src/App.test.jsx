@@ -35,6 +35,14 @@ function dragCard(source, target) {
   fireEvent.dragEnd(source, { dataTransfer });
   return over.defaultPrevented;
 }
+async function addLink(user, type, url, label = '') {
+  await user.click(screen.getByRole('button', { name: '+link', exact: true }));
+  await user.selectOptions(screen.getByLabelText('Link category'), type);
+  if (label) await user.type(screen.getByLabelText('Link label'), label);
+  await user.type(screen.getByLabelText('Link URL'), url);
+  await user.click(screen.getByRole('button', { name: 'Add link', exact: true }));
+}
+
 function broadcast(raw) {
   database = JSON.parse(raw); revision++;
   fireEvent(window, new Event('focus'));
@@ -130,9 +138,9 @@ describe('React task management', () => {
     const { user, container } = await setup([task()]);
     await user.click(screen.getByRole('button', { name: 'Plan the release' }));
     await user.selectOptions(screen.getByLabelText('Status', { exact: true }), 'blocked');
-    await user.type(screen.getByLabelText('Other link', { exact: true }), 'https://example.com/notes');
+    await addLink(user, 'other', 'https://example.com/notes');
     await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
-    expect(saved()[0]).toMatchObject({ status: 'blocked', links: { other: 'https://example.com/notes' } });
+    expect(saved()[0]).toMatchObject({ status: 'blocked', links: [{ type: 'other', label: 'Other', url: 'https://example.com/notes' }] });
     expect(container.querySelectorAll('[data-status="blocked"] .task-card')).toHaveLength(1);
     const link = screen.getByRole('link', { name: 'Open Other link for Plan the release' });
     expect(link).toHaveAttribute('href', 'https://example.com/notes');
@@ -141,15 +149,15 @@ describe('React task management', () => {
     await waitFor(() => expect(screen.getByLabelText('Status for Plan the release')).toHaveValue('blocked'));
     expect(screen.getByText('0 / 1')).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Status for Plan the release'), 'done');
-    expect(saved()[0].links.other).toBe('https://example.com/notes');
+    expect(saved()[0].links.find(link => link.type === 'other').url).toBe('https://example.com/notes');
   });
   test('adds, previews, edits, and removes service links in both panes', async () => {
     const { user, container } = await setup([task()]);
     expect(screen.queryByRole('link', { name: /Open GitHub/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Plan the release' }));
-    await user.type(screen.getByLabelText('GitHub link'), 'https://github.com/anlinc/my-daily');
-    await user.type(screen.getByLabelText('Confluence link'), 'https://team.atlassian.net/wiki/page');
-    await user.type(screen.getByLabelText('Codex link'), 'codex://threads/example');
+    await addLink(user, 'github', 'https://github.com/anlinc/my-daily');
+    await addLink(user, 'confluence', 'https://team.atlassian.net/wiki/page');
+    await addLink(user, 'codex', 'codex://threads/example');
     await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
     const github = screen.getByRole('link', { name: 'Open GitHub link for Plan the release' });
     expect(github).toHaveAttribute('href', 'https://github.com/anlinc/my-daily');
@@ -159,12 +167,13 @@ describe('React task management', () => {
     dragCard(container.querySelector('.tasks-pane .task-card'), container.querySelector('[data-period="all-day"]'));
     await waitFor(() => expect(container.querySelectorAll('.day-pane .task-links a')).toHaveLength(3));
     await user.selectOptions(screen.getByLabelText('Status for Plan the release'), 'done');
-    expect(saved()[0].links.confluence).toBe('https://team.atlassian.net/wiki/page');
+    expect(saved()[0].links.find(link => link.type === 'confluence').url).toBe('https://team.atlassian.net/wiki/page');
     await user.click(screen.getByRole('button', { name: 'Plan the release' }));
-    expect(screen.getByLabelText('Codex link')).toHaveValue('codex://threads/example');
-    await user.clear(screen.getByLabelText('GitHub link'));
-    await user.clear(screen.getByLabelText('Confluence link'));
-    await user.clear(screen.getByLabelText('Codex link'));
+    await user.click(screen.getByRole('button', { name: 'Edit link Codex', exact: true }));
+    expect(screen.getByLabelText('Link URL')).toHaveValue('codex://threads/example');
+    await user.type(screen.getByLabelText('Link label'), ' session');
+    await user.click(screen.getByRole('button', { name: 'Update link', exact: true }));
+    for (const label of ['GitHub', 'Confluence', 'Codex session']) await user.click(screen.getByRole('button', { name: `Remove link ${label}`, exact: true }));
     await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
     expect(container.querySelector('.task-links')).toBeNull();
     expect(saved()[0].links).toBeUndefined();
@@ -172,11 +181,44 @@ describe('React task management', () => {
   test('rejects an unsafe URL without closing the editor or changing the task', async () => {
     const { user } = await setup([task()]);
     await user.click(screen.getByRole('button', { name: 'Plan the release' }));
-    await user.type(screen.getByLabelText('GitHub link'), 'javascript:alert(1)');
-    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    await addLink(user, 'github', 'javascript:alert(1)');
     expect(screen.getByRole('dialog', { name: 'Edit task' })).toBeInTheDocument();
     expect(screen.getByText(/Enter a valid GitHub link/)).toBeInTheDocument();
     expect(saved()[0].links).toBeUndefined();
+  });
+  test('adds multiple labeled Slack links and preserves legacy links when editing', async () => {
+    const { user, container } = await setup([task({ links: { github: 'https://github.com/anlinc/my-daily' } })]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    expect(screen.queryByLabelText('Link URL')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'GitHub', exact: true })).toHaveAttribute('href', 'https://github.com/anlinc/my-daily');
+    await addLink(user, 'slack', 'https://team.slack.com/archives/C123/p123', 'Discussion');
+    await addLink(user, 'slack', 'slack://channel?team=T1&id=C2', 'Team channel');
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    expect(saved()[0].links).toHaveLength(3);
+    expect(screen.getByRole('link', { name: 'Open Discussion link for Plan the release' })).toHaveAttribute('href', 'https://team.slack.com/archives/C123/p123');
+    expect(screen.getByRole('link', { name: 'Open Team channel link for Plan the release' })).toHaveAttribute('title', 'Team channel');
+    expect(screen.getByRole('link', { name: 'Open GitHub link for Plan the release' })).toBeInTheDocument();
+    dragCard(container.querySelector('.tasks-pane .task-card'), container.querySelector('[data-period="all-day"]'));
+    await waitFor(() => expect(container.querySelectorAll('.day-pane .task-links a')).toHaveLength(3));
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    await user.click(screen.getByRole('button', { name: 'Edit link Discussion' }));
+    await user.selectOptions(screen.getByLabelText('Link category'), 'other');
+    await user.clear(screen.getByLabelText('Link URL'));
+    await user.type(screen.getByLabelText('Link URL'), 'https://example.com/discussion');
+    await user.click(screen.getByRole('button', { name: 'Update link' }));
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    expect(saved()[0].links[1]).toEqual({ type: 'other', label: 'Discussion', url: 'https://example.com/discussion' });
+  });
+  test('cancelling a new link leaves existing links and the task unchanged', async () => {
+    const original = task({ links: { codex: 'codex://threads/example' } });
+    const { user } = await setup([original]);
+    await user.click(screen.getByRole('button', { name: 'Plan the release' }));
+    await user.click(screen.getByRole('button', { name: '+link' }));
+    await user.selectOptions(screen.getByLabelText('Link category'), 'slack');
+    await user.type(screen.getByLabelText('Link label'), 'Unfinished');
+    await user.click(screen.getByRole('button', { name: 'Cancel link' }));
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    expect(saved()).toEqual([original]);
   });
   test('adds arbitrary tags, groups multi-tag tasks, and counts unique tasks', async () => {
     const { user, container } = await setup([task(), task({ id: 'two', title: 'Other task', tags: ['Personal'] })]);
