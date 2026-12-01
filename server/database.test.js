@@ -162,10 +162,24 @@ test('legacy migration preserves missing archived tasks even after an empty day 
   expect(store.history('2026-11-30')).toHaveLength(1);
 });
 
-test('blocked tasks are archived but yesterday import remains limited to not started and in progress', () => {
+test.each([
+  ['blocked', 'blocked', 1],
+  ['blocked', 'in-progress', 1],
+  ['in-progress', 'blocked', 1],
+  ['blocked', 'done', 0],
+  ['blocked', 'wont-do', 0],
+])('yesterday import handles %s tasks now marked %s', (archivedStatus, currentStatus, count) => {
   const { store } = setup();
-  const blocked = { ...task(), status: 'blocked', links: { other: 'https://example.com/notes' } };
-  store.write([blocked], 0); store.rollover('2026-12-01');
-  expect(store.history('2026-11-30')).toEqual([blocked]);
-  expect(store.importYesterday('2026-12-01').imported).toBe(0);
+  const archived = { ...task(), status: archivedStatus, links: { other: 'https://example.com/notes' } };
+  store.write([archived], 0); store.rollover('2026-12-01');
+  expect(store.history('2026-11-30')).toEqual([archived]);
+  const current = store.read();
+  store.write([{ ...current.tasks[0], status: currentStatus }], current.revision);
+  const imported = store.importYesterday('2026-12-01');
+  expect(imported.imported).toBe(count);
+  expect(imported.tasks[0]).toMatchObject({
+    status: currentStatus, links: archived.links,
+    schedule: count ? { date: '2026-12-01', period: 'all-day' } : null,
+  });
+  expect(store.importYesterday('2026-12-01')).toMatchObject({ imported: 0, revision: imported.revision });
 });

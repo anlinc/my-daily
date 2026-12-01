@@ -87,11 +87,11 @@ export function openStore(filename = process.env.MY_DAILY_DB || join(homedir(), 
       checkDay(day); backup();
       return transaction(() => {
         archivePast(day);
-        const snapshots = new Map(history(previousDay(day)).filter(task => ['not-started', 'in-progress'].includes(task.status)).map(task => [task.id, task]));
+        const snapshots = new Map(history(previousDay(day)).filter(task => ['not-started', 'in-progress', 'blocked'].includes(task.status)).map(task => [task.id, task]));
         let imported = 0;
         const tasks = read().tasks.map(task => {
           const snapshot = snapshots.get(task.id);
-          if (!snapshot || !['not-started', 'in-progress'].includes(task.status) || (task.schedule && task.schedule.date >= day)) return task;
+          if (!snapshot || !['not-started', 'in-progress', 'blocked'].includes(task.status) || (task.schedule && task.schedule.date >= day)) return task;
           imported++;
           return { ...task, schedule: { date: day, period: snapshot.schedule.period } };
         });
