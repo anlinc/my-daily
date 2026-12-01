@@ -61,13 +61,17 @@ After installation, run this on your Mac from any directory:
 mydaily
 ```
 
-It opens the workspace app in your local browser through an SSH tunnel. Leave that terminal open while browsing. **Ctrl+C** closes only the tunnel; the workspace app keeps running. Run `mydaily` again to reconnect.
+It opens the workspace app in your local browser. A macOS background agent manages the SSH connection, starts at login, and reconnects automatically after sleep or network changes. You can close the terminal. After waking your Mac, allow a little time for the connection to recover, then refresh the browser if needed.
+
+When upgrading from the old launcher, close its existing tunnel with **Ctrl+C**, then rerun `./install.sh --workspace <name>` on your Mac once to install the background agent.
 
 If port 3000 is busy on your Mac, choose another local port during installation:
 
 ```sh
 MY_DAILY_LOCAL_PORT=3001 ./install.sh --workspace <name>
 ```
+
+Your browser cannot connect while your Mac is asleep or offline. Automatic reconnection requires network access and working SSH authentication; if credentials expire, renew them as usual.
 
 The workspace app continues running when your laptop is off or SSH disconnects. The workspace itself must stay running; the app cannot run while it is paused or stopped.
 
@@ -84,6 +88,16 @@ mydaily restart
 mydaily stop     # Disables recovery until you start it again
 mydaily start
 ```
+
+To manage only the background connection on your Mac:
+
+```sh
+mydaily disconnect  # Stops the connection; leaves the workspace app running
+mydaily             # Reconnects and opens the app
+mydaily tunnel-logs # Shows connection errors
+```
+
+`mydaily uninstall` on your Mac removes its launcher connection configuration and background agent. The workspace service and task data remain.
 
 ## Update
 

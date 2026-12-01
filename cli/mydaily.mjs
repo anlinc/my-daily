@@ -6,6 +6,7 @@ import { homedir, platform } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { backgroundTunnel } from './tunnel.mjs';
 
 const app = fileURLToPath(new URL('../', import.meta.url));
 const home = process.env.MY_DAILY_HOME || join(homedir(), '.my-daily');
@@ -130,12 +131,27 @@ function openBrowser(address) {
   const child = spawn(binary, [address], { detached: true, stdio: 'ignore' });
   child.on('error', () => say(`Open ${address} in your browser.`)); child.unref();
 }
+async function connectInBackground(settings) {
+  const tunnel = backgroundTunnel(settings, { stateHome: home });
+  tunnel.ensure();
+  for (let i = 0; i < 100; i++) {
+    if (await health({ port: settings.localPort })) {
+      const address = `http://localhost:${settings.localPort}`;
+      say(`MY DAILY: ${address}\nThe background connection reconnects automatically. You can close this terminal.`);
+      openBrowser(address);
+      return;
+    }
+    await delay(150);
+  }
+  throw new Error(`The background connection is retrying. Open http://localhost:${settings.localPort} when the network is available. Run mydaily tunnel-logs for details.`);
+}
 async function remote(settings) {
   const host = settings.host;
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(host)) throw new Error('Invalid workspace SSH host.');
   const remoteCommand = `"$HOME/.local/bin/mydaily" ${shell(command === 'open' ? 'start' : command)}`;
   process.stdout.write(run('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', host, remoteCommand]));
   if (command !== 'open') return;
+  if (platform() === 'darwin') { await connectInBackground(settings); return; }
   // This tunnel exists only while viewing the app; the workspace server runs independently.
   const child = spawn('ssh', ['-N', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', '-L', `127.0.0.1:${settings.localPort}:127.0.0.1:${settings.port}`, host], { stdio: ['ignore', 'ignore', 'pipe'] });
   let failure = ''; let spawnFailure; let interrupted = false;
@@ -158,7 +174,7 @@ async function remote(settings) {
 
 try {
   if (['help', '--help', '-h'].includes(command)) {
-    console.log('Usage: mydaily [open|start|stop|restart|status|logs|uninstall]\nWith no command, start the installed app and open it in your browser.\nInstall with ./install.sh, or ./install.sh --workspace <name> from your Mac.');
+    console.log('Usage: mydaily [open|start|stop|restart|status|logs|disconnect|tunnel-logs|uninstall]\nWith no command, start the installed app and open it in your browser.\nInstall with ./install.sh, or ./install.sh --workspace <name> from your Mac.');
   } else if (command === '_connection') {
     console.log(JSON.stringify({ port: config().port }));
   } else if (command === '_configure') {
@@ -170,15 +186,26 @@ try {
   } else if (command === '_remote') {
     const name = (process.argv[3] || '').replace(/^workspace-/, ''); const port = Number(process.argv[4] || 3000); const localPort = Number(process.argv[5] || port);
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name) || ![port, localPort].every(p => Number.isInteger(p) && p > 0 && p < 65536)) throw new Error('Invalid workspace name or port.');
-    write(clientFile, { host: `workspace-${name}`, port, localPort });
+    const settings = { host: `workspace-${name}`, port, localPort };
+    write(clientFile, settings);
+    if (platform() === 'darwin') backgroundTunnel(settings, { stateHome: home }).ensure();
   } else {
-    if (!['open', 'start', 'ensure', 'stop', 'restart', 'status', 'logs', 'uninstall'].includes(command)) throw new Error(`Unknown command: ${command}. Run mydaily --help.`);
+    if (!['open', 'start', 'ensure', 'stop', 'restart', 'status', 'logs', 'disconnect', 'tunnel-logs', 'uninstall'].includes(command)) throw new Error(`Unknown command: ${command}. Run mydaily --help.`);
     const target = read(clientFile);
     if (target) {
       if (command === 'ensure') throw new Error('ensure runs on the workspace only.');
-      if (command === 'uninstall') { rmSync(clientFile); say('Removed the workspace connection. The workspace app and tasks are unchanged.'); }
+      if (command === 'disconnect' || command === 'tunnel-logs') {
+        if (platform() !== 'darwin') throw new Error('Background connections are supported on macOS. Ctrl+C closes a foreground tunnel.');
+        const tunnel = backgroundTunnel(target, { stateHome: home });
+        if (command === 'disconnect') { tunnel.disconnect(); say('Mac connection stopped. Run mydaily to reconnect. The workspace app keeps running.'); }
+        else say(existsSync(tunnel.log) ? readFileSync(tunnel.log, 'utf8').split('\n').slice(-100).join('\n') : 'No connection logs yet.');
+      } else if (command === 'uninstall') {
+        if (platform() === 'darwin') backgroundTunnel(target, { stateHome: home }).uninstall();
+        rmSync(clientFile); say('Removed the workspace connection. The workspace app and tasks are unchanged.');
+      }
       else await remote(target);
-    } else if (command === 'start' || command === 'ensure') await start(command === 'ensure');
+    } else if (command === 'disconnect' || command === 'tunnel-logs') throw new Error('This command is for a Mac connected to a workspace.');
+    else if (command === 'start' || command === 'ensure') await start(command === 'ensure');
     else if (command === 'stop') await stop();
     else if (command === 'restart') { await stop(); await start(); }
     else if (command === 'open') { await start(); openBrowser(`http://localhost:${config().port}`); }

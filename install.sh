@@ -37,7 +37,7 @@ tar -czf - dist server cli scripts/install-runtime.sh src/model.js src/dates.js 
 # Install a Mac-side client without starting a local server or changing its task data.
 target="$HOME/.local/share/mydaily-client"
 mkdir -p "$target/cli" "$HOME/.local/bin"
-cp "$here/cli/mydaily.mjs" "$target/cli/"
+cp "$here/cli/"*.mjs "$target/cli/"
 node --input-type=module - "$(command -v node)" "$target/cli/mydaily.mjs" "$HOME/.local/bin/mydaily" <<'NODE'
 import { writeFileSync } from 'node:fs';
 const [node, script, launcher] = process.argv.slice(2);
