@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ function setup() {
   return { store, filename };
 }
 const task = (id = 'one') => ({ id, title: 'Keep my tasks', description: '**Markdown**', dueDate: '2026-12-15', priority: 0, status: 'in-progress', schedule: { date: '2026-11-30', period: 'all-day' } });
-afterEach(() => { stores.splice(0).forEach(store => store.close()); roots.splice(0).forEach(folder => rmSync(folder, { recursive: true, force: true })); });
+afterEach(() => { stores.splice(0).forEach(store => store.close()); roots.splice(0).forEach(folder => rmSync(folder, { recursive: true, force: true })); vi.useRealTimers(); });
 test('persists tasks across database and server restarts', () => {
   const { store, filename } = setup();
   expect(store.read()).toEqual({ tasks: [], revision: 0 });
@@ -182,4 +182,79 @@ test.each([
     schedule: count ? { date: '2026-12-01', period: 'all-day' } : null,
   });
   expect(store.importYesterday('2026-12-01')).toMatchObject({ imported: 0, revision: imported.revision });
+});
+
+
+test('daily cleanup deletes only terminal tasks older than a week, preserves history and rejects stale writes', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-01T05:00:00Z'));
+  const { store, filename } = setup();
+  const items = ['done', 'wont-do', 'blocked', 'in-progress', 'not-started'].map(status => ({ ...task(status), status }));
+  store.write(items, 0);
+  // A week exactly is retained; cleanup uses device-local midnight.
+  vi.setSystemTime(new Date('2026-12-08T05:00:00Z'));
+  const week = store.rollover('2026-12-08', 'America/New_York');
+  expect(week.tasks).toHaveLength(5);
+  expect(store.history('2026-11-30')).toEqual(items);
+  store.write([...week.tasks, { ...task('recent'), status: 'done', schedule: null }], week.revision);
+  const before = store.read();
+  // Another browser check on the same day does not rerun cleanup.
+  vi.setSystemTime(new Date('2026-12-09T04:59:59Z'));
+  expect(store.rollover('2026-12-08')).toEqual(before);
+  vi.setSystemTime(new Date('2026-12-09T05:00:00Z'));
+  const cleaned = store.rollover('2026-12-09');
+  expect(cleaned.tasks.map(task => task.id)).toEqual(['blocked', 'in-progress', 'not-started', 'recent']);
+  expect(cleaned.revision).toBe(before.revision + 1);
+  const backup = new DatabaseSync(join(`${filename}.backups`, '2026-12-09.sqlite'));
+  try {
+    expect(backup.prepare('SELECT id FROM tasks ORDER BY position').all().map(row => row.id)).toEqual(before.tasks.map(task => task.id));
+  } finally { backup.close(); }
+  expect(() => store.write(before.tasks, before.revision)).toThrow('another tab');
+  expect(store.history('2026-11-30')).toEqual(items);
+  expect(store.rollover('2026-12-09')).toEqual(cleaned);
+});
+
+test('edits do not extend retention, but reopening starts a fresh week when completed again', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-01T12:00:00Z'));
+  const { store } = setup();
+  store.write(['edited', 'reopened'].map(id => ({ ...task(id), status: 'done', schedule: null })), 0);
+  vi.setSystemTime(new Date('2026-12-05T12:00:00Z'));
+  let current = store.read();
+  store.write(current.tasks.map(task => task.id === 'edited' ? { ...task, description: 'Updated details', status: 'wont-do' } : { ...task, status: 'blocked' }), current.revision);
+  vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
+  current = store.read();
+  store.write(current.tasks.map(task => ({ ...task, status: 'done' })), current.revision);
+  vi.setSystemTime(new Date('2026-12-09T00:00:00Z'));
+  expect(store.rollover('2026-12-09').tasks.map(task => task.id)).toEqual(['reopened']);
+  vi.setSystemTime(new Date('2026-12-14T00:00:00Z'));
+  expect(store.rollover('2026-12-14').tasks).toEqual([]);
+});
+
+test('retention persists across restarts and catches up after the server was offline', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-01T12:00:00Z'));
+  const { store, filename } = setup();
+  store.write([{ ...task(), status: 'done', schedule: null }], 0);
+  store.close(); stores.pop();
+  vi.setSystemTime(new Date('2026-12-12T12:00:00Z'));
+  const reopened = openStore(filename); stores.push(reopened);
+  expect(reopened.rollover('2026-12-12', 'America/New_York').tasks).toEqual([]);
+});
+
+test('upgrade gives existing terminal tasks a full retention period instead of guessing their age', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-01T12:00:00Z'));
+  const { store, filename } = setup();
+  store.write([{ ...task(), status: 'wont-do', schedule: null }], 0);
+  store.close(); stores.pop();
+  const legacy = new DatabaseSync(filename);
+  legacy.exec('DROP TABLE terminal_since'); legacy.close();
+  vi.setSystemTime(new Date('2026-12-01T12:00:00Z'));
+  const upgraded = openStore(filename); stores.push(upgraded);
+  expect(upgraded.rollover('2026-12-01').tasks).toHaveLength(1);
+  vi.setSystemTime(new Date('2026-12-08T00:00:00Z'));
+  expect(upgraded.rollover('2026-12-08').tasks).toHaveLength(1);
+  vi.setSystemTime(new Date('2026-12-09T00:00:00Z'));
+  expect(upgraded.rollover('2026-12-09').tasks).toEqual([]);
 });

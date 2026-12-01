@@ -117,7 +117,11 @@ Refresh the browser after updating.
 
 ## Task storage
 
-The app automatically creates or opens `~/.my-daily/tasks.sqlite` on the computer running the server. Updates preserve existing tasks. Before deleting a workspace, copy this file and its adjacent `.backups` directory somewhere durable.
+The app automatically creates or opens `~/.my-daily/tasks.sqlite` on the computer running the server. Updates preserve existing tasks.
+
+Tasks in Done or Won’t Do for more than seven days are automatically deleted at device-local midnight (or on startup if a check was missed). Reopening a task resets its timer. Existing completed tasks start their timer when this feature first runs.
+
+Before deleting a workspace, copy this file and its adjacent `.backups` directory somewhere durable.
 
 To use a different database file, set its absolute path when starting locally or installing the workspace service:
 

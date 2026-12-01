@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { DateTime } from 'luxon';
 import { mkdirSync, existsSync, readdirSync, unlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
@@ -17,7 +18,9 @@ export function openStore(filename = process.env.MY_DAILY_DB || join(homedir(), 
     INSERT OR IGNORE INTO metadata VALUES(1,0);
     CREATE TABLE IF NOT EXISTS migrations (hash TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS day_history (day TEXT PRIMARY KEY, data TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS terminal_since (id TEXT PRIMARY KEY, since INTEGER NOT NULL);`);
+  const terminal = task => ['done', 'wont-do'].includes(task.status);
   function read() {
     return { tasks: db.prepare('SELECT data FROM tasks ORDER BY position').all().map(row => JSON.parse(row.data)), revision: db.prepare('SELECT revision FROM metadata WHERE id=1').get().revision };
   }
@@ -29,7 +32,14 @@ export function openStore(filename = process.env.MY_DAILY_DB || join(homedir(), 
   function replace(tasks) {
     db.exec('DELETE FROM tasks');
     const insert = db.prepare('INSERT INTO tasks VALUES(?,?,?)');
-    tasks.forEach((task, index) => insert.run(task.id, JSON.stringify(task), index));
+    const remember = db.prepare('INSERT OR IGNORE INTO terminal_since VALUES(?,?)');
+    const forget = db.prepare('DELETE FROM terminal_since WHERE id=?');
+    tasks.forEach((task, index) => {
+      insert.run(task.id, JSON.stringify(task), index);
+      if (terminal(task)) remember.run(task.id, Date.now());
+      else forget.run(task.id);
+    });
+    db.exec('DELETE FROM terminal_since WHERE id NOT IN (SELECT id FROM tasks)');
     db.exec('UPDATE metadata SET revision=revision+1 WHERE id=1');
   }
   function archivePast(day) {
@@ -47,6 +57,19 @@ export function openStore(filename = process.env.MY_DAILY_DB || join(homedir(), 
     }
     const cleared = current.map(task => task.schedule?.date < day ? { ...task, schedule: null } : task);
     if (cleared.some((task, index) => task !== current[index])) replace(cleared);
+  }
+  function cleanupDue(day) {
+    const lastDay = db.prepare('SELECT value FROM settings WHERE key=?').get('cleanupDay')?.value;
+    return !lastDay || lastDay < day;
+  }
+  function cleanup(day) {
+    if (!cleanupDue(day)) return;
+    const cutoff = DateTime.fromISO(day, { zone: timeZone() || 'UTC' }).minus({ days: 7 }).toMillis();
+    const expired = new Set(db.prepare('SELECT id FROM terminal_since WHERE since < ?').all(cutoff).map(row => row.id));
+    const current = read().tasks;
+    const kept = current.filter(task => !terminal(task) || !expired.has(task.id));
+    if (kept.length !== current.length) replace(kept);
+    db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('cleanupDay', day);
   }
   function checkDay(day) { if (!validDate(day)) throw new Error('Choose a valid date.'); }
   function registerZone(zone) {
@@ -70,16 +93,23 @@ export function openStore(filename = process.env.MY_DAILY_DB || join(homedir(), 
     const files = readdirSync(folder).filter(name => /^\d{4}-\d\d-\d\d\.sqlite$/.test(name)).sort();
     files.slice(0, -7).forEach(name => unlinkSync(join(folder, name)));
   }
-  try { backup(); } catch (error) { db.close(); throw error; }
+  try {
+    backup();
+    // Old tasks have no completion date: start their retention period on upgrade.
+    transaction(() => {
+      const remember = db.prepare('INSERT OR IGNORE INTO terminal_since VALUES(?,?)');
+      for (const task of read().tasks) if (terminal(task)) remember.run(task.id, Date.now());
+    });
+  } catch (error) { db.close(); throw error; }
   return {
     filename, read, timeZone, history, close: () => db.close(),
     onTimeZoneChange(listener) { zoneListeners.add(listener); return () => zoneListeners.delete(listener); },
     rollover(day, zone) {
       checkDay(day);
-      // The backup must include the board before its schedule is cleared.
-      if (read().tasks.some(task => task.schedule?.date < day)) backup();
+      // Back up before clearing schedules or deleting expired tasks.
+      if (cleanupDue(day) || read().tasks.some(task => task.schedule?.date < day)) backup();
       const previousZone = timeZone();
-      transaction(() => { registerZone(zone); archivePast(day); });
+      transaction(() => { registerZone(zone); archivePast(day); cleanup(day); });
       if (timeZone() !== previousZone) for (const listener of zoneListeners) listener();
       return read();
     },
