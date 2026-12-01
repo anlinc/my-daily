@@ -14,7 +14,7 @@ export function MyDay({ tasks, cardProps, onImportYesterday, importMessage }) {
   const done = tasks.filter(task => task.status === 'done').length;
   const allDay = PERIODS.find(period => period.id === 'all-day');
   const periods = PERIODS.filter(period => period.id !== 'all-day');
-  const section = period => <DaySection period={period} tasks={tasks.filter(task => task.schedule.period === period.id)} cardProps={cardProps} />;
+  const section = period => <DaySection period={period} tasks={tasks.filter(task => task.schedule.period === period.id).sort((a, b) => a.priority - b.priority)} cardProps={cardProps} />;
   return <section className="pane day-pane" aria-labelledby="day-title">
     <header className="pane-heading"><div className="pane-title"><span className="pane-icon"><Icon name="sun" /></span><h2 id="day-title">My Day</h2></div><div className="day-heading-actions"><span className="count" id="day-count">{tasks.length} planned</span><button type="button" className="button secondary import-yesterday" disabled={cardProps.readOnly} onClick={onImportYesterday}>Import yesterday</button></div></header>
     {importMessage && <p className="field-hint day-import-message">{importMessage}</p>}

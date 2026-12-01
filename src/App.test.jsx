@@ -57,6 +57,22 @@ describe('React task management', () => {
     expect(screen.getByText('1 planned')).toBeInTheDocument();
     expect(saved()).toEqual(items);
   });
+  test.each(['all-day', 'morning', 'afternoon', 'evening'])('sorts the %s schedule by priority and reorders after edits', async period => {
+    const items = [3, 1, 2, 0, 1].map((priority, index) => scheduled({
+      id: `task-${index}`, title: `Scheduled task ${index}`, priority,
+      status: ['not-started', 'in-progress', 'blocked', 'done', 'not-started'][index],
+      schedule: { date: localDate(), period },
+    }));
+    const { user, container } = await setup(items);
+    const order = () => [...container.querySelectorAll(`[data-period="${period}"] .task-card`)].map(card => card.dataset.taskId);
+    expect(order()).toEqual(['task-3', 'task-1', 'task-4', 'task-2', 'task-0']);
+    // Display sorting must not rewrite storage or move equal-priority tasks around.
+    expect(saved()).toEqual(items);
+    await user.click(screen.getByRole('button', { name: 'Scheduled task 0', exact: true }));
+    await user.selectOptions(screen.getByLabelText('Priority'), '0');
+    await user.click(screen.getByRole('button', { name: 'Close', exact: true }));
+    expect(order()).toEqual(['task-0', 'task-3', 'task-1', 'task-4', 'task-2']);
+  });
   test('Import yesterday updates My Day and reports how many unfinished tasks were loaded', async () => {
     const { user, container } = await setup([task()]);
     const previousFetch = fetch.getMockImplementation();
